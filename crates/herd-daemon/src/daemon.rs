@@ -1,0 +1,327 @@
+//! Core daemon struct and lifecycle management.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use directories::ProjectDirs;
+use tokio::sync::broadcast;
+
+use herd_core::config::HerdConfig;
+
+use crate::agent::ProcessManager;
+use crate::db::Database;
+use crate::pid;
+use crate::pty::PtyRegistry;
+use crate::worktree::cleanup::CleanupManager;
+use crate::worktree::merge_detector::MergeDetector;
+
+/// Returns the platform-appropriate data directory for herd.
+/// e.g. `~/.local/share/herd` on Linux, `AppData\Roaming\herd` on Windows.
+pub fn data_dir() -> PathBuf {
+    ProjectDirs::from("", "", "herd")
+        .map(|dirs| dirs.data_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from(".herd"))
+}
+
+/// The main daemon, owning all subsystems.
+pub struct Daemon {
+    config: HerdConfig,
+    db: Arc<Database>,
+    process_manager: Arc<ProcessManager>,
+    _pty_registry: Arc<PtyRegistry>,
+    cleanup_manager: Arc<CleanupManager>,
+    shutdown_tx: broadcast::Sender<()>,
+}
+
+impl Daemon {
+    /// Create a new daemon instance, initializing the database and subsystems.
+    pub async fn new(config: HerdConfig) -> Result<Self> {
+        let data = data_dir();
+        std::fs::create_dir_all(&data).context("creating data directory")?;
+
+        let db_path = data.join("herd.db");
+        let db = Database::new(&db_path)
+            .map_err(|e| anyhow::anyhow!("{e}"))
+            .context("opening database")?;
+        let db = Arc::new(db);
+
+        let pty_registry = Arc::new(PtyRegistry::new());
+        let process_manager = Arc::new(ProcessManager::new(Arc::clone(&pty_registry)));
+
+        let (shutdown_tx, _) = broadcast::channel(1);
+
+        let cleanup_manager = Arc::new(CleanupManager::new(Arc::clone(&db)));
+
+        Ok(Self {
+            config,
+            db,
+            process_manager,
+            _pty_registry: pty_registry,
+            cleanup_manager,
+            shutdown_tx,
+        })
+    }
+
+    /// Create a daemon with an in-memory database (for testing).
+    #[cfg(test)]
+    pub async fn new_in_memory(config: HerdConfig) -> Result<Self> {
+        let db = Database::in_memory()
+            .map_err(|e| anyhow::anyhow!("{e}"))
+            .context("creating in-memory database")?;
+        let db = Arc::new(db);
+
+        let pty_registry = Arc::new(PtyRegistry::new());
+        let process_manager = Arc::new(ProcessManager::new(Arc::clone(&pty_registry)));
+
+        let (shutdown_tx, _) = broadcast::channel(1);
+
+        let cleanup_manager = Arc::new(CleanupManager::new(Arc::clone(&db)));
+
+        Ok(Self {
+            config,
+            db,
+            process_manager,
+            _pty_registry: pty_registry,
+            cleanup_manager,
+            shutdown_tx,
+        })
+    }
+
+    /// Run the daemon: write PID file, register projects, start gRPC, wait for shutdown.
+    pub async fn run(&self, port: u16) -> Result<()> {
+        let data = data_dir();
+        let pid_path = data.join("herd.pid");
+
+        // Write PID file
+        pid::write_pid_file(&pid_path).context("writing PID file")?;
+        tracing::info!("PID file written to {}", pid_path.display());
+
+        // Register configured projects into DB
+        self.register_projects();
+
+        // Recover tasks that were active when daemon last shut down
+        self.recover_active_tasks().await;
+
+        // Start the merge detector for auto-cleanup
+        let merge_detector_handle = self.start_merge_detector();
+
+        // Start gRPC server with shutdown coordination
+        let addr: SocketAddr = format!("0.0.0.0:{port}").parse()?;
+        tracing::info!("starting gRPC server on {addr}");
+
+        let mut shutdown_rx = self.shutdown_tx.subscribe();
+
+        // Placeholder: start a basic tonic server. Real gRPC services will be wired in later.
+        let server_handle = tokio::spawn(async move {
+            let _router = tonic::transport::Server::builder();
+            // serve_with_shutdown requires a service; use a dummy TCP listener instead
+            let listener = tokio::net::TcpListener::bind(addr).await?;
+            tracing::info!("gRPC listener bound on {addr}");
+            // Accept connections until we're told to stop
+            loop {
+                tokio::select! {
+                    result = listener.accept() => {
+                        match result {
+                            Ok((_stream, peer)) => {
+                                tracing::debug!("connection from {peer} (no services registered yet)");
+                                // Drop the connection — no services to handle it
+                            }
+                            Err(e) => {
+                                tracing::warn!("accept error: {e}");
+                            }
+                        }
+                    }
+                }
+            }
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        });
+
+        // Wait for Ctrl+C or broadcast shutdown
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {
+                tracing::info!("received Ctrl+C, initiating shutdown");
+            }
+            _ = shutdown_rx.recv() => {
+                tracing::info!("received shutdown signal");
+            }
+        }
+
+        // Graceful shutdown
+        self.do_shutdown(&pid_path).await?;
+
+        // Stop merge detector
+        if let Some(handle) = merge_detector_handle {
+            handle.abort();
+            let _ = handle.await;
+        }
+
+        // Abort the server task
+        server_handle.abort();
+        let _ = server_handle.await;
+
+        Ok(())
+    }
+
+    /// Send a shutdown signal to the daemon.
+    pub async fn shutdown(&self) -> Result<()> {
+        let _ = self.shutdown_tx.send(());
+        Ok(())
+    }
+
+    /// Returns a clone of the shutdown sender for external use.
+    pub fn shutdown_sender(&self) -> broadcast::Sender<()> {
+        self.shutdown_tx.clone()
+    }
+
+    /// Perform the graceful shutdown sequence.
+    async fn do_shutdown(&self, pid_path: &std::path::Path) -> Result<()> {
+        tracing::info!("shutting down…");
+
+        // Stop all running agents
+        let processes = self.process_manager.list_processes();
+        for (task_id, _status) in &processes {
+            tracing::info!("stopping agent {task_id}");
+            if let Err(e) = self.process_manager.stop_agent(task_id, false).await {
+                tracing::warn!("error stopping agent {task_id}: {e}");
+            }
+        }
+
+        // Clean up PID file
+        pid::remove_pid_file(pid_path).context("removing PID file")?;
+        tracing::info!("shutdown complete");
+
+        Ok(())
+    }
+
+    /// Start the merge detector background task if any project has auto_cleanup enabled.
+    fn start_merge_detector(&self) -> Option<tokio::task::JoinHandle<()>> {
+        let mut configs = HashMap::new();
+
+        for project in &self.config.projects {
+            if let Some(resolved) = self.config.resolve_project(&project.name) {
+                if resolved.auto_cleanup {
+                    // Look up the project ID from the database
+                    if let Ok(projects) = self.db.list_projects() {
+                        if let Some(db_proj) = projects.iter().find(|p| p.name == project.name) {
+                            let checkout_path = project
+                                .checkouts
+                                .first()
+                                .cloned()
+                                .or_else(|| project.working_dir.clone())
+                                .unwrap_or_else(|| resolved.clone_base_dir.join(&project.name));
+
+                            configs.insert(
+                                project.name.clone(),
+                                (db_proj.id.clone(), checkout_path, resolved),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if configs.is_empty() {
+            tracing::info!("no projects with auto_cleanup; merge detector not started");
+            return None;
+        }
+
+        let detector = MergeDetector::new(
+            Arc::clone(&self.cleanup_manager),
+            Arc::clone(&self.db),
+            Duration::from_secs(300), // 5 minutes
+        );
+
+        let shutdown_rx = self.shutdown_tx.subscribe();
+        Some(detector.start(configs, shutdown_rx))
+    }
+
+    /// Register configured projects into the database if they're not already present.
+    fn register_projects(&self) {
+        for project in &self.config.projects {
+            let repo_path = project
+                .working_dir
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+
+            match self.db.create_project(&project.name, &repo_path, "") {
+                Ok(row) => {
+                    tracing::info!("registered project '{}' (id={})", project.name, row.id);
+                }
+                Err(e) => {
+                    tracing::debug!(
+                        "project '{}' may already exist or failed to register: {e}",
+                        project.name
+                    );
+                }
+            }
+        }
+    }
+
+    /// Recover tasks that were active when daemon last shut down.
+    /// Marks them as paused with session info preserved so user can resume from the TUI.
+    async fn recover_active_tasks(&self) {
+        let recoverable = match self.db.list_recoverable_tasks() {
+            Ok(tasks) => tasks,
+            Err(e) => {
+                tracing::warn!("failed to query recoverable tasks: {e}");
+                return;
+            }
+        };
+
+        for task in recoverable {
+            let session_id = match self.db.get_agent_session_id(&task.id) {
+                Ok(Some(sid)) => sid,
+                _ => {
+                    tracing::info!(task_id = %task.id, "no session ID for task, marking as paused");
+                    let _ = self.db.update_task_status(&task.id, "paused");
+                    continue;
+                }
+            };
+
+            tracing::info!(
+                task_id = %task.id,
+                session_id = %session_id,
+                "recovering task with agent session"
+            );
+
+            // Don't auto-spawn — just mark as paused with session info preserved.
+            // User can explicitly resume from the TUI.
+            let _ = self.db.update_task_status(&task.id, "paused");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_daemon_creation() {
+        let config = HerdConfig::default();
+        let daemon = Daemon::new_in_memory(config).await.unwrap();
+
+        // Verify subsystems are initialized
+        assert!(daemon.process_manager.list_processes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_shutdown_signal() {
+        let config = HerdConfig::default();
+        let daemon = Daemon::new_in_memory(config).await.unwrap();
+
+        let mut rx = daemon.shutdown_tx.subscribe();
+
+        // Send shutdown
+        daemon.shutdown().await.unwrap();
+
+        // Receiver should get the signal
+        let result = rx.recv().await;
+        assert!(result.is_ok());
+    }
+}

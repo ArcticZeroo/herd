@@ -15,6 +15,7 @@ pub struct TaskRow {
     pub worktree_path: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub agent_session_id: Option<String>,
 }
 
 impl Database {
@@ -40,7 +41,7 @@ impl Database {
 
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -69,7 +70,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -97,7 +98,7 @@ impl Database {
         let conn = self.conn()?;
 
         let mut sql = String::from(
-            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at FROM tasks WHERE archived = 0",
+            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id FROM tasks WHERE archived = 0",
         );
         let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
 
@@ -170,7 +171,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at \
+                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at, t.agent_session_id \
                  FROM tasks_fts fts \
                  JOIN tasks t ON t.rowid = fts.rowid \
                  WHERE tasks_fts MATCH ?1 \
@@ -239,7 +240,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
                  FROM tasks WHERE archived = 1 ORDER BY updated_at DESC LIMIT ?1",
             )
             .map_err(|e| {
@@ -265,6 +266,71 @@ impl Database {
         Ok(rows)
     }
 
+    /// Update the agent session ID for a task (captured from agent output).
+    pub fn update_agent_session_id(&self, task_id: &str, session_id: &str) -> Result<bool, HerdError> {
+        let conn = self.conn()?;
+        let affected = conn
+            .execute(
+                "UPDATE tasks SET agent_session_id = ?1 WHERE id = ?2",
+                params![session_id, task_id],
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("update_agent_session_id: {e}"),
+                })
+            })?;
+        Ok(affected > 0)
+    }
+
+    /// Get the agent session ID for a task.
+    pub fn get_agent_session_id(&self, task_id: &str) -> Result<Option<String>, HerdError> {
+        let conn = self.conn()?;
+        let result: Option<Option<String>> = conn
+            .query_row(
+                "SELECT agent_session_id FROM tasks WHERE id = ?1",
+                params![task_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("get_agent_session_id: {e}"),
+                })
+            })?;
+        Ok(result.flatten())
+    }
+
+    /// List tasks that were active when daemon last shut down (for recovery).
+    pub fn list_recoverable_tasks(&self) -> Result<Vec<TaskRow>, HerdError> {
+        let conn = self.conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
+                 FROM tasks WHERE status IN ('active', 'paused') AND archived = 0 ORDER BY updated_at DESC",
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("prepare list_recoverable_tasks: {e}"),
+                })
+            })?;
+
+        let rows = stmt
+            .query_map([], |row| Self::row_to_task(row))
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("list_recoverable_tasks: {e}"),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("list_recoverable_tasks collect: {e}"),
+                })
+            })?;
+
+        Ok(rows)
+    }
+
     fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         Ok(TaskRow {
             id: row.get(0)?,
@@ -276,6 +342,7 @@ impl Database {
             worktree_path: row.get(6)?,
             created_at: row.get(7)?,
             updated_at: row.get(8)?,
+            agent_session_id: row.get(9)?,
         })
     }
 }
@@ -470,5 +537,75 @@ mod tests {
         let archived = db.list_archived_tasks(10).unwrap();
         assert_eq!(archived.len(), 1);
         assert_eq!(archived[0].title, "Task 1");
+    }
+
+    #[test]
+    fn test_db_agent_session_crud() {
+        let db = setup();
+        let pid = project_id(&db);
+        let t = db.create_task(&pid, "Session task", "", None).unwrap();
+
+        // Initially no session ID
+        assert_eq!(db.get_agent_session_id(&t.id).unwrap(), None);
+
+        // Update session ID
+        let updated = db
+            .update_agent_session_id(&t.id, "550e8400-e29b-41d4-a716-446655440000")
+            .unwrap();
+        assert!(updated);
+
+        // Get session ID
+        let sid = db.get_agent_session_id(&t.id).unwrap();
+        assert_eq!(sid, Some("550e8400-e29b-41d4-a716-446655440000".to_string()));
+
+        // Also visible in TaskRow
+        let row = db.get_task(&t.id).unwrap().unwrap();
+        assert_eq!(
+            row.agent_session_id,
+            Some("550e8400-e29b-41d4-a716-446655440000".to_string())
+        );
+
+        // Nonexistent task returns false
+        let not_found = db.update_agent_session_id("nonexistent", "abc").unwrap();
+        assert!(!not_found);
+    }
+
+    #[test]
+    fn test_list_recoverable_tasks() {
+        let db = setup();
+        let pid = project_id(&db);
+
+        let t1 = db.create_task(&pid, "Active task", "", None).unwrap();
+        let t2 = db.create_task(&pid, "Paused task", "", None).unwrap();
+        let t3 = db.create_task(&pid, "Done task", "", None).unwrap();
+        let t4 = db.create_task(&pid, "Pending task", "", None).unwrap();
+
+        db.update_task_status(&t1.id, "active").unwrap();
+        db.update_task_status(&t2.id, "paused").unwrap();
+        db.update_task_status(&t3.id, "done").unwrap();
+        // t4 stays pending
+
+        let recoverable = db.list_recoverable_tasks().unwrap();
+        assert_eq!(recoverable.len(), 2);
+        let ids: Vec<&str> = recoverable.iter().map(|t| t.id.as_str()).collect();
+        assert!(ids.contains(&t1.id.as_str()));
+        assert!(ids.contains(&t2.id.as_str()));
+        assert!(!ids.contains(&t3.id.as_str()));
+        assert!(!ids.contains(&t4.id.as_str()));
+    }
+
+    #[test]
+    fn test_task_row_has_agent_session_id() {
+        let db = setup();
+        let pid = project_id(&db);
+        let t = db.create_task(&pid, "Test task", "", None).unwrap();
+
+        // Default is None
+        assert!(t.agent_session_id.is_none());
+
+        // After setting it
+        db.update_agent_session_id(&t.id, "test-session-123").unwrap();
+        let fetched = db.get_task(&t.id).unwrap().unwrap();
+        assert_eq!(fetched.agent_session_id, Some("test-session-123".to_string()));
     }
 }

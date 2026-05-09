@@ -12,6 +12,7 @@ use tracing::{info, warn};
 use herd_core::config::ResolvedProjectConfig;
 use herd_core::error::{AgentError, HerdError};
 
+use crate::agent::session_detect::SessionDetector;
 use crate::pty::PtyRegistry;
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -62,6 +63,8 @@ pub struct ManagedProcess {
     pub started_at: DateTime<Utc>,
     pub exited_at: Option<DateTime<Utc>>,
     pub exit_code: Option<i32>,
+    pub agent_session_id: Option<String>,
+    pub session_detector: Arc<SessionDetector>,
 }
 
 /// Internal data needed to respawn a process with the same config.
@@ -71,6 +74,8 @@ struct SpawnConfig {
     working_dir: Option<PathBuf>,
     worktree_path: PathBuf,
     initial_prompt: Option<String>,
+    resume_session_id: Option<String>,
+    resume_args: Vec<String>,
 }
 
 // ─── ProcessManager ─────────────────────────────────────────────────
@@ -109,6 +114,7 @@ impl ProcessManager {
         config: &ResolvedProjectConfig,
         worktree_path: &Path,
         initial_prompt: Option<&str>,
+        resume_session_id: Option<&str>,
     ) -> Result<ManagedProcess, HerdError> {
         let cmd = config
             .agent_command
@@ -124,10 +130,19 @@ impl ProcessManager {
             None => worktree_path.to_path_buf(),
         };
 
+        // Build the full argument list, appending resume args if resuming
+        let mut full_args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        if let Some(session_id) = resume_session_id {
+            let resume_args = config.resume_args.clone()
+                .unwrap_or_else(|| vec!["--resume".to_string()]);
+            full_args.extend(resume_args);
+            full_args.push(session_id.to_string());
+        }
+
         info!(task_id, cmd = %cmd, cwd = %cwd.display(), "spawning agent");
 
         let mut child = Command::new(cmd)
-            .args(args)
+            .args(&full_args)
             .current_dir(&cwd)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -141,14 +156,21 @@ impl ProcessManager {
             reason: "process exited immediately".into(),
         })?;
 
+        // Create a session detector for this process
+        let session_detector = Arc::new(SessionDetector::new());
+        if let Some(sid) = resume_session_id {
+            session_detector.set_session_id(sid.to_string());
+        }
+
         // Create a PTY session in the registry for this task.
         let pty_session = self.pty_registry.create_session(task_id.to_string(), 8192);
 
-        // Pipe stdout into PtySession.
+        // Pipe stdout into PtySession and session detector.
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let session_for_stdout = Arc::clone(&pty_session);
         let session_for_stderr = Arc::clone(&pty_session);
+        let detector_for_stdout = Arc::clone(&session_detector);
 
         if let Some(mut out) = stdout {
             tokio::spawn(async move {
@@ -157,7 +179,9 @@ impl ProcessManager {
                     match out.read(&mut buf).await {
                         Ok(0) => break,
                         Ok(n) => {
-                            session_for_stdout.push_output(Bytes::copy_from_slice(&buf[..n]));
+                            let chunk = &buf[..n];
+                            detector_for_stdout.feed(chunk);
+                            session_for_stdout.push_output(Bytes::copy_from_slice(chunk));
                         }
                         Err(_) => break,
                     }
@@ -208,6 +232,8 @@ impl ProcessManager {
             started_at: Utc::now(),
             exited_at: None,
             exit_code: None,
+            agent_session_id: resume_session_id.map(|s| s.to_string()),
+            session_detector: Arc::clone(&session_detector),
         };
 
         self.processes.insert(task_id.to_string(), managed.clone());
@@ -218,6 +244,8 @@ impl ProcessManager {
                 working_dir: config.working_dir.clone(),
                 worktree_path: worktree_path.to_path_buf(),
                 initial_prompt: initial_prompt.map(|s| s.to_string()),
+                resume_session_id: resume_session_id.map(|s| s.to_string()),
+                resume_args: config.resume_args.clone().unwrap_or_default(),
             },
         );
 
@@ -262,7 +290,7 @@ impl ProcessManager {
         Ok(())
     }
 
-    /// Restart an agent (stop + respawn with same config).
+    /// Restart an agent (stop + respawn with same config, fresh session).
     pub async fn restart_agent(&self, task_id: &str) -> Result<ManagedProcess, HerdError> {
         let spawn_cfg = self
             .spawn_configs
@@ -292,12 +320,14 @@ impl ProcessManager {
         // Build a temporary ResolvedProjectConfig for respawn.
         let config = resolved_config_from_spawn(&spawn_cfg);
 
+        // Fresh restart — no session resumption
         let mut managed = self
             .spawn_agent(
                 task_id,
                 &config,
                 &spawn_cfg.worktree_path,
                 spawn_cfg.initial_prompt.as_deref(),
+                None,
             )
             .await?;
 
@@ -307,6 +337,46 @@ impl ProcessManager {
         }
 
         Ok(managed)
+    }
+
+    /// Resume an agent with its previous session ID.
+    /// Different from restart_agent() which starts fresh.
+    pub async fn resume_agent(&self, task_id: &str) -> Result<ManagedProcess, HerdError> {
+        let spawn_cfg = self
+            .spawn_configs
+            .get(task_id)
+            .map(|e| e.value().clone())
+            .ok_or(AgentError::StartFailed {
+                reason: format!("no spawn config for task {task_id}"),
+            })?;
+
+        let session_id = spawn_cfg.resume_session_id.clone()
+            .or_else(|| {
+                // Try to get from the current process's detector
+                self.processes.get(task_id)
+                    .and_then(|p| p.session_detector.session_id())
+            });
+
+        // Stop if still running.
+        if let Some(entry) = self.processes.get(task_id) {
+            if entry.status == ProcessStatus::Running {
+                drop(entry);
+                self.stop_agent(task_id, true).await?;
+            }
+        }
+
+        self.pty_registry.remove_session(task_id);
+
+        let config = resolved_config_from_spawn(&spawn_cfg);
+
+        self.spawn_agent(
+            task_id,
+            &config,
+            &spawn_cfg.worktree_path,
+            None,
+            session_id.as_deref(),
+        )
+        .await
     }
 
     /// Get the current status of a tracked process.
@@ -479,6 +549,11 @@ fn resolved_config_from_spawn(cfg: &SpawnConfig) -> ResolvedProjectConfig {
         worktree_remove_command: None,
         cleanup_commands: Vec::new(),
         auto_cleanup: false,
+        resume_args: if cfg.resume_args.is_empty() {
+            None
+        } else {
+            Some(cfg.resume_args.clone())
+        },
     }
 }
 
@@ -509,6 +584,7 @@ mod tests {
             worktree_remove_command: None,
             cleanup_commands: Vec::new(),
             auto_cleanup: false,
+            resume_args: None,
         }
     }
 
@@ -527,7 +603,7 @@ mod tests {
     async fn test_spawn_and_track_process() {
         let pm = ProcessManager::new(test_registry());
         let managed = pm
-            .spawn_agent("task-1", &long_running_config(), &worktree_path(), None)
+            .spawn_agent("task-1", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
         assert_eq!(managed.status, ProcessStatus::Running);
@@ -540,7 +616,7 @@ mod tests {
     #[tokio::test]
     async fn test_stop_process_graceful() {
         let pm = ProcessManager::new(test_registry());
-        pm.spawn_agent("task-g", &long_running_config(), &worktree_path(), None)
+        pm.spawn_agent("task-g", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -552,7 +628,7 @@ mod tests {
     #[tokio::test]
     async fn test_stop_process_force() {
         let pm = ProcessManager::new(test_registry());
-        pm.spawn_agent("task-f", &long_running_config(), &worktree_path(), None)
+        pm.spawn_agent("task-f", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -564,7 +640,7 @@ mod tests {
     #[tokio::test]
     async fn test_get_status() {
         let pm = ProcessManager::new(test_registry());
-        pm.spawn_agent("task-s", &long_running_config(), &worktree_path(), None)
+        pm.spawn_agent("task-s", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -577,10 +653,10 @@ mod tests {
     #[tokio::test]
     async fn test_list_processes() {
         let pm = ProcessManager::new(test_registry());
-        pm.spawn_agent("task-a", &long_running_config(), &worktree_path(), None)
+        pm.spawn_agent("task-a", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
-        pm.spawn_agent("task-b", &long_running_config(), &worktree_path(), None)
+        pm.spawn_agent("task-b", &long_running_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -598,7 +674,7 @@ mod tests {
     async fn test_cleanup_stale() {
         let pm = ProcessManager::new(test_registry());
         // Spawn a short-lived process.
-        pm.spawn_agent("task-stale", &echo_config(), &worktree_path(), None)
+        pm.spawn_agent("task-stale", &echo_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -618,7 +694,7 @@ mod tests {
     async fn test_restart_policy_never() {
         let pm = ProcessManager::new(test_registry());
         let managed = pm
-            .spawn_agent("task-nr", &echo_config(), &worktree_path(), None)
+            .spawn_agent("task-nr", &echo_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -644,7 +720,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn test_process_exit_detection() {
         let pm = ProcessManager::new(test_registry());
-        pm.spawn_agent("task-exit", &echo_config(), &worktree_path(), None)
+        pm.spawn_agent("task-exit", &echo_config(), &worktree_path(), None, None)
             .await
             .unwrap();
 
@@ -664,5 +740,81 @@ mod tests {
             entry.status
         );
         assert!(entry.exited_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn test_spawn_with_resume() {
+        let pm = ProcessManager::new(test_registry());
+        let mut config = long_running_config();
+        config.resume_args = Some(vec!["--resume".to_string()]);
+
+        let managed = pm
+            .spawn_agent(
+                "task-resume",
+                &config,
+                &worktree_path(),
+                None,
+                Some("550e8400-e29b-41d4-a716-446655440000"),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(managed.status, ProcessStatus::Running);
+        assert_eq!(
+            managed.agent_session_id,
+            Some("550e8400-e29b-41d4-a716-446655440000".to_string())
+        );
+
+        // The session detector should have the ID set
+        assert_eq!(
+            managed.session_detector.session_id(),
+            Some("550e8400-e29b-41d4-a716-446655440000".to_string())
+        );
+
+        // Verify spawn config stored resume info
+        let cfg = pm.spawn_configs.get("task-resume").unwrap();
+        assert_eq!(
+            cfg.resume_session_id,
+            Some("550e8400-e29b-41d4-a716-446655440000".to_string())
+        );
+        assert_eq!(cfg.resume_args, vec!["--resume".to_string()]);
+
+        pm.stop_agent("task-resume", true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_resume_agent() {
+        let pm = ProcessManager::new(test_registry());
+        let mut config = long_running_config();
+        config.resume_args = Some(vec!["--resume".to_string()]);
+
+        // Initial spawn with a session ID
+        pm.spawn_agent(
+            "task-ra",
+            &config,
+            &worktree_path(),
+            None,
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+        )
+        .await
+        .unwrap();
+
+        // Resume the agent
+        let resumed = pm.resume_agent("task-ra").await.unwrap();
+        assert_eq!(resumed.status, ProcessStatus::Running);
+        assert_eq!(
+            resumed.agent_session_id,
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_string())
+        );
+
+        pm.stop_agent("task-ra", true).await.unwrap();
+    }
+
+    #[test]
+    fn test_task_model_session_id() {
+        use herd_core::model::task::Task;
+
+        let task = Task::new("test", uuid::Uuid::new_v4(), "feature/test");
+        assert!(task.agent_session_id.is_none());
     }
 }

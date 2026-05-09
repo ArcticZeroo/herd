@@ -6,6 +6,23 @@ use super::ProjectId;
 
 pub type TaskId = Uuid;
 
+/// How a task's worktree should be created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskCreationMode {
+    /// Create a new branch from `base_branch` (or the project default).
+    NewBranch { base_branch: Option<String> },
+    /// Check out an already-existing local or remote branch.
+    ExistingBranch { branch: String },
+    /// Check out a specific commit in detached-HEAD mode.
+    CommitCheckout { commit: String },
+}
+
+impl Default for TaskCreationMode {
+    fn default() -> Self {
+        Self::NewBranch { base_branch: None }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaskStatus {
     Pending,
@@ -37,6 +54,8 @@ pub struct Task {
     pub agent_pid: Option<u32>,
     pub status: TaskStatus,
     pub agent_status: AgentStatus,
+    pub initial_prompt: Option<String>,
+    pub agent_session_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -59,6 +78,8 @@ impl Task {
             agent_pid: None,
             status: TaskStatus::Pending,
             agent_status: AgentStatus::NotStarted,
+            initial_prompt: None,
+            agent_session_id: None,
             created_at: now,
             updated_at: now,
         }

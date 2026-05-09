@@ -183,6 +183,17 @@ impl HerdConfig {
             self.defaults.agent_command.clone()
         };
 
+        // Determine resume_args from agent_type if applicable
+        let resume_args = if let Some(ref agent_type_name) = proj.agent_type {
+            self.defaults
+                .agent_types
+                .iter()
+                .find(|at| at.name == *agent_type_name)
+                .and_then(|at| at.resume_args.clone())
+        } else {
+            None
+        };
+
         Some(ResolvedProjectConfig {
             name: proj.name.clone(),
             remote_url: proj.remote_url.clone(),
@@ -205,6 +216,7 @@ impl HerdConfig {
             worktree_remove_command: proj.worktree_remove_command.clone(),
             cleanup_commands: proj.cleanup_commands.clone(),
             auto_cleanup: proj.auto_cleanup.unwrap_or(self.defaults.auto_cleanup),
+            resume_args,
         })
     }
 }
@@ -235,6 +247,7 @@ pub struct ResolvedProjectConfig {
     pub worktree_remove_command: Option<Vec<String>>,
     pub cleanup_commands: Vec<String>,
     pub auto_cleanup: bool,
+    pub resume_args: Option<Vec<String>>,
 }
 
 #[cfg(test)]

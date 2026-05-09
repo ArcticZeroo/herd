@@ -128,6 +128,7 @@ auto_cleanup = true
             worktree_remove_command: None,
             cleanup_commands: vec![],
             auto_cleanup: false,
+            resume_args: None,
         };
 
         let local = ProjectLocalConfig {
