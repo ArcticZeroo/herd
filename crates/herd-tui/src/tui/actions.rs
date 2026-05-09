@@ -53,11 +53,21 @@ impl ActionHandler {
         should_quit: &mut bool,
     ) {
         match action {
-            Action::PushView(id) => view_stack.push(id),
+            Action::PushView(id) => {
+                view_stack.push(id);
+                let tx = state.action_tx.clone();
+                view_stack.active_view_mut().on_enter(state, &tx);
+            }
             Action::PopView => {
+                view_stack.active_view_mut().on_leave(state);
                 view_stack.pop();
             }
-            Action::SwitchView(id) => view_stack.switch_to(id),
+            Action::SwitchView(id) => {
+                view_stack.active_view_mut().on_leave(state);
+                view_stack.switch_to(id);
+                let tx = state.action_tx.clone();
+                view_stack.active_view_mut().on_enter(state, &tx);
+            }
 
             Action::LoadDashboard => {
                 let client = state.client.clone();

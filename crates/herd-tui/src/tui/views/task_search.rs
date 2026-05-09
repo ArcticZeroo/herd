@@ -76,7 +76,38 @@ impl View for TaskSearchView {
             .title(format!(" {} / {} ", results.len(), total_tasks))
             .border_style(theme.border_style(false));
 
-        frame.render_widget(List::new(items).block(result_block), chunks[1]);
+        if total_tasks == 0 && state.task_search.query.is_empty() {
+            let empty_msg = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  No tasks yet.",
+                    ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  Press Esc and then 'n' to create your first task.",
+                    theme.dimmed(),
+                )),
+            ];
+            frame.render_widget(
+                Paragraph::new(empty_msg).block(result_block),
+                chunks[1],
+            );
+        } else if results.is_empty() && !state.task_search.query.is_empty() {
+            let no_match = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  No matching tasks found.",
+                    theme.dimmed(),
+                )),
+            ];
+            frame.render_widget(
+                Paragraph::new(no_match).block(result_block),
+                chunks[1],
+            );
+        } else {
+            frame.render_widget(List::new(items).block(result_block), chunks[1]);
+        }
     }
 
     fn handle_key(

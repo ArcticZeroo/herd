@@ -69,25 +69,56 @@ impl View for TaskWizardView {
 
         match step {
             WizardStep::SelectProject => {
-                let items: Vec<ListItem> = state
-                    .projects
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let selected = state.task_wizard.selected_project == Some(i);
-                        let icon = if selected { "▸" } else { " " };
-                        let style = if selected { theme.selected() } else { theme.base() };
-                        ListItem::new(Line::from(vec![
-                            Span::styled(format!("  {icon} "), style),
-                            Span::styled(&p.name, style.add_modifier(Modifier::BOLD)),
-                            Span::styled(
-                                format!("  {}", p.remote_url.as_deref().unwrap_or("(local)")),
-                                style.fg(theme.fg_dim),
-                            ),
-                        ]))
-                    })
-                    .collect();
-                frame.render_widget(List::new(items).block(content_block), chunks[1]);
+                if state.projects.is_empty() {
+                    let content = vec![
+                        Line::from(""),
+                        Line::from(Span::styled(
+                            "  No projects registered yet.",
+                            ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                        )),
+                        Line::from(""),
+                        Line::from(Span::styled(
+                            "  Register a project first:",
+                            theme.dimmed(),
+                        )),
+                        Line::from(Span::styled(
+                            "    1. Press Esc to go back",
+                            theme.dimmed(),
+                        )),
+                        Line::from(Span::styled(
+                            "    2. Switch to Projects view (press 2)",
+                            theme.dimmed(),
+                        )),
+                        Line::from(Span::styled(
+                            "    3. Press 'n' to add a new project",
+                            theme.dimmed(),
+                        )),
+                    ];
+                    frame.render_widget(
+                        Paragraph::new(content).block(content_block),
+                        chunks[1],
+                    );
+                } else {
+                    let items: Vec<ListItem> = state
+                        .projects
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let selected = state.task_wizard.selected_project == Some(i);
+                            let icon = if selected { "▸" } else { " " };
+                            let style = if selected { theme.selected() } else { theme.base() };
+                            ListItem::new(Line::from(vec![
+                                Span::styled(format!("  {icon} "), style),
+                                Span::styled(&p.name, style.add_modifier(Modifier::BOLD)),
+                                Span::styled(
+                                    format!("  {}", p.remote_url.as_deref().unwrap_or("(local)")),
+                                    style.fg(theme.fg_dim),
+                                ),
+                            ]))
+                        })
+                        .collect();
+                    frame.render_widget(List::new(items).block(content_block), chunks[1]);
+                }
             }
             WizardStep::ConfigureBranch => {
                 let content = vec![
