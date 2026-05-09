@@ -1,0 +1,48 @@
+# ─── herd global configuration ────────────────────────────────────
+#
+# Location: ~/.config/herd/config.toml
+#
+# This file defines global defaults and per-project overrides.
+# Runtime state (active worktrees, tasks) is stored separately
+# in ~/.local/share/herd/state.json — do not edit that by hand.
+
+# ── Global defaults ──────────────────────────────────────────────
+[defaults]
+main_branch     = "main"
+agent_command   = ["copilot"]
+setup_commands  = []
+clone_base_dir  = "~/src"
+# max_worktrees_per_checkout = 8    # uncomment to set a global cap
+
+# ── Per-project configuration ────────────────────────────────────
+#
+# Each [[projects]] block registers a project.  Fields that are
+# omitted inherit from [defaults].
+
+[[projects]]
+name           = "ms-dining"
+remote_url     = "git@github.com:user/ms-dining.git"
+# main_branch  = "main"  # inherits from defaults
+setup_commands = ["npm install"]
+checkouts      = [
+    'C:\src\ms-dining',
+    'D:\fast\ms-dining',
+]
+
+[[projects]]
+name            = "hxcore"
+remote_url      = "git@github.com:org/hxcore.git"
+main_branch     = "official/hxcore"
+working_dir     = "libs/core"      # monorepo: agent starts here
+admin_required  = true
+agent_command   = ["agency", "copilot"]
+setup_commands  = ["cargo build --release"]
+max_worktrees   = 4
+checkouts       = ['C:\src\hxcore']
+
+[[projects]]
+name           = "herd"
+remote_url     = "git@github.com:user/herd.git"
+setup_commands = ["cargo build"]
+agent_command  = ["copilot"]
+checkouts      = ['I:\projects\herd']
