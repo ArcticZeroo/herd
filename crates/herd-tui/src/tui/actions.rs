@@ -137,11 +137,32 @@ impl ActionHandler {
                 });
             }
             Action::OpenAgentTerminal(task_id) => {
-                let client = state.client.clone();
                 let tx = state.action_tx.clone();
+                // Find the task to get worktree path and title
+                let task_info = state.tasks.iter().find(|t| t.id == task_id).map(|t| {
+                    (t.name.clone(), t.branch.clone())
+                });
                 tokio::spawn(async move {
-                    if let Err(e) = client.open_agent_terminal(task_id).await {
+                    let herd_exe = match crate::terminal::herd_exe_path() {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = tx.send(Action::ShowError(format!("Failed to find herd exe: {e}")));
+                            return;
+                        }
+                    };
+                    let herd_exe_str = herd_exe.to_string_lossy().to_string();
+                    let (title, _branch) = task_info.unwrap_or_else(|| (task_id.to_string(), String::new()));
+                    let endpoint = "http://[::1]:50051";
+                    if let Err(e) = crate::terminal::open_in_wt(
+                        &task_id.to_string(),
+                        ".",
+                        &title,
+                        &herd_exe_str,
+                        endpoint,
+                    ) {
                         let _ = tx.send(Action::ShowError(format!("Terminal open failed: {e}")));
+                    } else {
+                        let _ = tx.send(Action::ShowNotification("Opened in Windows Terminal".into()));
                     }
                 });
             }
