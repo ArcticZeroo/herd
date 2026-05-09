@@ -3,6 +3,10 @@ name = "herd-tui"
 version.workspace = true
 edition.workspace = true
 
+[[bin]]
+name = "herd"
+path = "src/main.rs"
+
 [dependencies]
 herd-core = { workspace = true }
 herd-proto = { workspace = true }
