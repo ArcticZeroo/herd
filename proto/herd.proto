@@ -1,0 +1,265 @@
+syntax = "proto3";
+
+package herd.v1;
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+// ─────────────────────────────────────────────
+// Services
+// ─────────────────────────────────────────────
+
+service ProjectService {
+  rpc ListProjects(ListProjectsRequest)   returns (ListProjectsResponse);
+  rpc GetProject(GetProjectRequest)       returns (Project);
+  rpc CreateProject(CreateProjectRequest) returns (Project);
+  rpc DeleteProject(DeleteProjectRequest) returns (google.protobuf.Empty);
+}
+
+service TaskService {
+  rpc ListTasks(ListTasksRequest)       returns (ListTasksResponse);
+  rpc GetTask(GetTaskRequest)           returns (Task);
+  rpc CreateTask(CreateTaskRequest)     returns (Task);
+  rpc StartTask(StartTaskRequest)       returns (Task);
+  rpc PauseTask(PauseTaskRequest)       returns (Task);
+  rpc CompleteTask(CompleteTaskRequest)  returns (Task);
+  rpc DeleteTask(DeleteTaskRequest)     returns (google.protobuf.Empty);
+  rpc SearchTasks(SearchTasksRequest)   returns (SearchTasksResponse);
+}
+
+service AgentService {
+  // Bidirectional streaming for PTY I/O.
+  // Client sends input frames, server sends output frames.
+  // First server message includes scrollback history.
+  rpc AttachToAgent(stream AgentInput)  returns (stream AgentOutput);
+
+  rpc GetAgentStatus(GetAgentStatusRequest)   returns (AgentStatus);
+  rpc RestartAgent(RestartAgentRequest)       returns (AgentStatus);
+  rpc StopAgent(StopAgentRequest)             returns (google.protobuf.Empty);
+
+  // Server-sent stream of status change events.
+  rpc WatchAgentStatus(WatchAgentStatusRequest) returns (stream AgentStatus);
+}
+
+service DaemonService {
+  rpc GetDaemonInfo(google.protobuf.Empty) returns (DaemonInfo);
+  rpc Shutdown(ShutdownRequest)            returns (google.protobuf.Empty);
+  rpc Ping(google.protobuf.Empty)          returns (google.protobuf.Empty);
+}
+
+// ─────────────────────────────────────────────
+// Domain Messages
+// ─────────────────────────────────────────────
+
+message Project {
+  string id          = 1;
+  string name        = 2;
+  string repo_path   = 3;
+  string description = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message Task {
+  string id          = 1;
+  string project_id  = 2;
+  string title       = 3;
+  string description = 4;
+  TaskStatus status  = 5;
+  string branch      = 6;
+  string worktree_path = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  optional AgentStatus agent = 10;
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_PENDING     = 1;
+  TASK_STATUS_ACTIVE      = 2;
+  TASK_STATUS_PAUSED      = 3;
+  TASK_STATUS_DONE        = 4;
+  TASK_STATUS_FAILED      = 5;
+}
+
+message AgentStatus {
+  string agent_id       = 1;
+  string task_id        = 2;
+  AgentProcessStatus process_status = 3;
+  uint32 pid            = 4;
+  uint32 restart_count  = 5;
+  google.protobuf.Timestamp started_at = 6;
+  optional int32 exit_code = 7;
+  bool client_attached  = 8;
+}
+
+enum AgentProcessStatus {
+  AGENT_PROCESS_STATUS_UNSPECIFIED = 0;
+  AGENT_PROCESS_STATUS_STARTING   = 1;
+  AGENT_PROCESS_STATUS_RUNNING    = 2;
+  AGENT_PROCESS_STATUS_EXITED     = 3;
+  AGENT_PROCESS_STATUS_CRASHED    = 4;
+  AGENT_PROCESS_STATUS_STOPPED    = 5;
+}
+
+// ─────────────────────────────────────────────
+// PTY Attach Messages
+// ─────────────────────────────────────────────
+
+message AgentInput {
+  oneof payload {
+    AttachRequest attach   = 1;
+    bytes stdin_data       = 2;
+    ResizeRequest resize   = 3;
+  }
+}
+
+message AttachRequest {
+  string agent_id = 1;
+  uint32 cols     = 2;
+  uint32 rows     = 3;
+}
+
+message ResizeRequest {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message AgentOutput {
+  oneof payload {
+    AttachResponse attached   = 1;
+    bytes stdout_data         = 2;
+    AgentStatus status_change = 3;
+    DetachNotice detached     = 4;
+  }
+}
+
+message AttachResponse {
+  bytes scrollback = 1;
+  uint32 cols      = 2;
+  uint32 rows      = 3;
+}
+
+message DetachNotice {
+  string reason = 1;
+}
+
+// ─────────────────────────────────────────────
+// Request/Response Messages
+// ─────────────────────────────────────────────
+
+message ListProjectsRequest {}
+message ListProjectsResponse {
+  repeated Project projects = 1;
+}
+
+message GetProjectRequest {
+  string id = 1;
+}
+
+message CreateProjectRequest {
+  string name      = 1;
+  string repo_path = 2;
+  string description = 3;
+}
+
+message DeleteProjectRequest {
+  string id = 1;
+}
+
+message ListTasksRequest {
+  optional string project_id = 1;
+  repeated TaskStatus statuses = 2;
+}
+
+message ListTasksResponse {
+  repeated Task tasks = 1;
+}
+
+message GetTaskRequest {
+  string id = 1;
+}
+
+message CreateTaskRequest {
+  string project_id  = 1;
+  string title       = 2;
+  string description = 3;
+  string branch      = 4;
+  AgentConfig agent_config = 5;
+}
+
+message AgentConfig {
+  string command      = 1;
+  repeated string args = 2;
+  map<string, string> env = 3;
+  RestartPolicy restart_policy = 4;
+  bool elevated       = 5;
+  bool auto_start     = 6;
+}
+
+message RestartPolicy {
+  enum Strategy {
+    NEVER    = 0;
+    ON_CRASH = 1;
+    ALWAYS   = 2;
+  }
+  Strategy strategy    = 1;
+  uint32 max_retries   = 2;
+  uint32 backoff_ms    = 3;
+}
+
+message StartTaskRequest {
+  string id = 1;
+}
+
+message PauseTaskRequest {
+  string id = 1;
+}
+
+message CompleteTaskRequest {
+  string id = 1;
+}
+
+message DeleteTaskRequest {
+  string id = 1;
+  bool force = 2;
+}
+
+message SearchTasksRequest {
+  string query = 1;
+  optional string project_id = 2;
+  uint32 limit = 3;
+}
+
+message SearchTasksResponse {
+  repeated Task tasks = 1;
+}
+
+message GetAgentStatusRequest {
+  string agent_id = 1;
+}
+
+message RestartAgentRequest {
+  string agent_id = 1;
+}
+
+message StopAgentRequest {
+  string agent_id = 1;
+  bool force = 2;
+}
+
+message WatchAgentStatusRequest {
+  string agent_id = 1;
+}
+
+message DaemonInfo {
+  string version    = 1;
+  uint32 uptime_secs = 2;
+  uint32 active_agents = 3;
+  uint32 connected_clients = 4;
+  string socket_path = 5;
+}
+
+message ShutdownRequest {
+  bool force = 1;
+}
