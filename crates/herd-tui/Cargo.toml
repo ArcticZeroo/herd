@@ -1,0 +1,18 @@
+[package]
+name = "herd-tui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+herd-core = { workspace = true }
+herd-proto = { workspace = true }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+futures = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }

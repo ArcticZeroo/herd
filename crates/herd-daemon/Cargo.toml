@@ -1,0 +1,18 @@
+[package]
+name = "herd-daemon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+herd-core = { workspace = true }
+herd-proto = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+directories = { workspace = true }

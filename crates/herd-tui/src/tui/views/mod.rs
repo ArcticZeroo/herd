@@ -1,0 +1,113 @@
+pub mod dashboard;
+pub mod project_browser;
+pub mod task_search;
+pub mod agent_attach;
+pub mod task_wizard;
+pub mod help;
+
+use crossterm::event::KeyEvent;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use tokio::sync::mpsc;
+
+use super::actions::Action;
+use super::state::AppState;
+use super::theme::Theme;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ViewId {
+    Dashboard,
+    ProjectBrowser,
+    TaskSearch,
+    AgentAttach,
+    TaskWizard,
+    Help,
+}
+
+impl ViewId {
+    pub fn is_root(self) -> bool {
+        matches!(self, ViewId::Dashboard | ViewId::ProjectBrowser)
+    }
+}
+
+pub trait View {
+    fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme);
+
+    fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        state: &mut AppState,
+        action_tx: &mpsc::UnboundedSender<Action>,
+    ) -> bool;
+
+    fn captures_input(&self) -> bool {
+        false
+    }
+
+    fn on_enter(&mut self, _state: &mut AppState, _action_tx: &mpsc::UnboundedSender<Action>) {}
+    fn on_leave(&mut self, _state: &mut AppState) {}
+}
+
+pub struct ViewStack {
+    stack: Vec<(ViewId, Box<dyn View>)>,
+}
+
+impl ViewStack {
+    pub fn new() -> Self {
+        let mut stack = Self { stack: vec![] };
+        stack.stack.push((
+            ViewId::Dashboard,
+            Box::new(dashboard::DashboardView::default()),
+        ));
+        stack
+    }
+
+    pub fn active_view(&self) -> &dyn View {
+        self.stack.last().expect("stack never empty").1.as_ref()
+    }
+
+    pub fn active_view_mut(&mut self) -> &mut dyn View {
+        self.stack.last_mut().expect("stack never empty").1.as_mut()
+    }
+
+    pub fn active_id(&self) -> ViewId {
+        self.stack.last().expect("stack never empty").0
+    }
+
+    pub fn push(&mut self, id: ViewId) {
+        if self.active_id() == id {
+            return;
+        }
+        self.stack.push((id, Self::create_view(id)));
+    }
+
+    pub fn pop(&mut self) {
+        if self.stack.len() > 1 {
+            self.stack.pop();
+        }
+    }
+
+    pub fn can_pop(&self) -> bool {
+        self.stack.len() > 1
+    }
+
+    pub fn switch_to(&mut self, id: ViewId) {
+        while self.stack.len() > 1 {
+            self.stack.pop();
+        }
+        if self.stack[0].0 != id {
+            self.stack[0] = (id, Self::create_view(id));
+        }
+    }
+
+    fn create_view(id: ViewId) -> Box<dyn View> {
+        match id {
+            ViewId::Dashboard => Box::new(dashboard::DashboardView::default()),
+            ViewId::ProjectBrowser => Box::new(project_browser::ProjectBrowserView::default()),
+            ViewId::TaskSearch => Box::new(task_search::TaskSearchView::default()),
+            ViewId::AgentAttach => Box::new(agent_attach::AgentAttachView::default()),
+            ViewId::TaskWizard => Box::new(task_wizard::TaskWizardView::default()),
+            ViewId::Help => Box::new(help::HelpView::default()),
+        }
+    }
+}

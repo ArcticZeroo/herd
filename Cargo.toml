@@ -1,48 +1,53 @@
-[package]
-name = "herd"
+[workspace]
+resolver = "2"
+members = [
+    "crates/herd-proto",
+    "crates/herd-core",
+    "crates/herd-daemon",
+    "crates/herd-tui",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
-# TUI
-ratatui = "0.29"
-crossterm = { version = "0.28", features = ["event-stream"] }
-tui-input = "0.11"
+[workspace.dependencies]
+# Internal crates
+herd-core = { path = "crates/herd-core" }
+herd-proto = { path = "crates/herd-proto" }
 
-# Async runtime
+# Async
 tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
 futures = "0.3"
 
-# gRPC client
+# gRPC
 tonic = "0.12"
+tonic-build = "0.12"
 prost = "0.13"
+prost-types = "0.13"
 
-# Data & serialization
+# Serialization
 serde = { version = "1", features = ["derive"] }
-chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1", features = ["v4", "serde"] }
-
-# Fuzzy search
-nucleo-matcher = "0.3"
+serde_json = "1"
+toml = "0.8"
 
 # Error handling
-anyhow = "1"
 thiserror = "2"
+anyhow = "1"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# Config
+# Data
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# TUI
+ratatui = "0.29"
+crossterm = { version = "0.28", features = ["event-stream"] }
+
+# Misc
+clap = { version = "4", features = ["derive"] }
 directories = "6"
-toml = "0.8"
-
-# Path normalization
-dunce = "1"
-
-# Serialization
-serde_json = "1"
-
-[build-dependencies]
-tonic-build = "0.12"
