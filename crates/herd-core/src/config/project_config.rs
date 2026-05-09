@@ -129,6 +129,8 @@ auto_cleanup = true
             cleanup_commands: vec![],
             auto_cleanup: false,
             resume_args: None,
+            agent_type: None,
+            session_id_pattern: None,
         };
 
         let local = ProjectLocalConfig {

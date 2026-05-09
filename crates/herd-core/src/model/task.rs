@@ -56,6 +56,9 @@ pub struct Task {
     pub agent_status: AgentStatus,
     pub initial_prompt: Option<String>,
     pub agent_session_id: Option<String>,
+    /// Which agent type is running (e.g. "copilot", "claude"). Determines
+    /// resumption strategy, session-ID detection patterns, and stop semantics.
+    pub agent_type: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -80,6 +83,7 @@ impl Task {
             agent_status: AgentStatus::NotStarted,
             initial_prompt: None,
             agent_session_id: None,
+            agent_type: None,
             created_at: now,
             updated_at: now,
         }

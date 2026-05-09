@@ -38,6 +38,8 @@ fn make_config(name: &str) -> ResolvedProjectConfig {
         cleanup_commands: Vec::new(),
         auto_cleanup: false,
         resume_args: None,
+        agent_type: None,
+        session_id_pattern: None,
     }
 }
 

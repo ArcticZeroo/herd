@@ -26,6 +26,7 @@ pub struct AppState {
     pub project_browser: ProjectBrowserState,
     pub task_search: TaskSearchState,
     pub task_wizard: TaskWizardState,
+    pub log_viewer: LogState,
 }
 
 impl AppState {
@@ -47,6 +48,7 @@ impl AppState {
             project_browser: ProjectBrowserState::default(),
             task_search: TaskSearchState::default(),
             task_wizard: TaskWizardState::default(),
+            log_viewer: LogState::new(),
         }
     }
 
@@ -166,6 +168,38 @@ impl WizardStep {
             Self::TaskDetails => "Task Details",
             Self::Confirm => "Confirm & Create",
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct LogState {
+    pub lines: Vec<String>,
+    pub scroll_offset: usize,
+    pub max_lines: usize,
+}
+
+impl LogState {
+    pub fn new() -> Self {
+        Self {
+            lines: Vec::new(),
+            scroll_offset: 0,
+            max_lines: 1000,
+        }
+    }
+
+    pub fn push_line(&mut self, line: String) {
+        self.lines.push(line);
+        if self.lines.len() > self.max_lines {
+            let excess = self.lines.len() - self.max_lines;
+            self.lines.drain(..excess);
+            self.scroll_offset = self.scroll_offset.saturating_sub(excess);
+        }
+    }
+}
+
+impl Default for LogState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

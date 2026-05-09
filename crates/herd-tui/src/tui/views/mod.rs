@@ -4,6 +4,7 @@ pub mod task_search;
 pub mod agent_attach;
 pub mod task_wizard;
 pub mod help;
+pub mod log_viewer;
 
 use crossterm::event::KeyEvent;
 use ratatui::Frame;
@@ -22,6 +23,7 @@ pub enum ViewId {
     AgentAttach,
     TaskWizard,
     Help,
+    LogViewer,
 }
 
 impl ViewId {
@@ -108,6 +110,7 @@ impl ViewStack {
             ViewId::AgentAttach => Box::new(agent_attach::AgentAttachView::default()),
             ViewId::TaskWizard => Box::new(task_wizard::TaskWizardView::default()),
             ViewId::Help => Box::new(help::HelpView::default()),
+            ViewId::LogViewer => Box::new(log_viewer::LogViewerView::default()),
         }
     }
 }

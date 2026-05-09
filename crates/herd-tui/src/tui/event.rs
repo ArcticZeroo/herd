@@ -25,8 +25,8 @@ impl EventLoop {
         }
     }
 
-    pub async fn next(&self) -> Option<AppEvent> {
-        Some(AppEvent::Tick)
+    pub async fn next(&mut self) -> Option<AppEvent> {
+        Some(self.next_event().await)
     }
 
     pub async fn next_event(&mut self) -> AppEvent {

@@ -16,6 +16,7 @@ pub struct TaskRow {
     pub created_at: String,
     pub updated_at: String,
     pub agent_session_id: Option<String>,
+    pub agent_type: Option<String>,
 }
 
 impl Database {
@@ -41,7 +42,7 @@ impl Database {
 
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -70,7 +71,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -98,7 +99,7 @@ impl Database {
         let conn = self.conn()?;
 
         let mut sql = String::from(
-            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id FROM tasks WHERE archived = 0",
+            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type FROM tasks WHERE archived = 0",
         );
         let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
 
@@ -171,7 +172,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at, t.agent_session_id \
+                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at, t.agent_session_id, t.agent_type \
                  FROM tasks_fts fts \
                  JOIN tasks t ON t.rowid = fts.rowid \
                  WHERE tasks_fts MATCH ?1 \
@@ -240,7 +241,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
                  FROM tasks WHERE archived = 1 ORDER BY updated_at DESC LIMIT ?1",
             )
             .map_err(|e| {
@@ -282,6 +283,22 @@ impl Database {
         Ok(affected > 0)
     }
 
+    /// Update the agent type for a task (e.g. "copilot", "claude").
+    pub fn update_agent_type(&self, task_id: &str, agent_type: &str) -> Result<bool, HerdError> {
+        let conn = self.conn()?;
+        let affected = conn
+            .execute(
+                "UPDATE tasks SET agent_type = ?1 WHERE id = ?2",
+                params![agent_type, task_id],
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("update_agent_type: {e}"),
+                })
+            })?;
+        Ok(affected > 0)
+    }
+
     /// Get the agent session ID for a task.
     pub fn get_agent_session_id(&self, task_id: &str) -> Result<Option<String>, HerdError> {
         let conn = self.conn()?;
@@ -305,7 +322,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
                  FROM tasks WHERE status IN ('active', 'paused') AND archived = 0 ORDER BY updated_at DESC",
             )
             .map_err(|e| {
@@ -343,6 +360,7 @@ impl Database {
             created_at: row.get(7)?,
             updated_at: row.get(8)?,
             agent_session_id: row.get(9)?,
+            agent_type: row.get(10)?,
         })
     }
 }

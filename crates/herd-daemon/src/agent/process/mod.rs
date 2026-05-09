@@ -82,6 +82,8 @@ pub(super) struct SpawnConfig {
     pub(super) initial_prompt: Option<String>,
     pub(super) resume_session_id: Option<String>,
     pub(super) resume_args: Vec<String>,
+    pub(super) agent_type: Option<String>,
+    pub(super) session_id_pattern: Option<String>,
 }
 
 // ─── ProcessManager ─────────────────────────────────────────────────
@@ -162,8 +164,11 @@ impl ProcessManager {
             reason: "process exited immediately".into(),
         })?;
 
-        // Create a session detector for this process
-        let session_detector = Arc::new(SessionDetector::new());
+        // Create a session detector configured for this agent type
+        let session_detector = Arc::new(SessionDetector::for_agent_type(
+            config.agent_type.as_deref(),
+            config.session_id_pattern.as_deref(),
+        ));
         if let Some(sid) = resume_session_id {
             session_detector.set_session_id(sid.to_string());
         }
@@ -252,6 +257,8 @@ impl ProcessManager {
                 initial_prompt: initial_prompt.map(|s| s.to_string()),
                 resume_session_id: resume_session_id.map(|s| s.to_string()),
                 resume_args: config.resume_args.clone().unwrap_or_default(),
+                agent_type: config.agent_type.clone(),
+                session_id_pattern: config.session_id_pattern.clone(),
             },
         );
 

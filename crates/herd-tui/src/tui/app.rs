@@ -47,7 +47,7 @@ impl App {
         let mut terminal = Terminal::new(backend)?;
         terminal.clear()?;
 
-        let event_loop = EventLoop::new(250);
+        let mut event_loop = EventLoop::new(250);
 
         self.action_tx.send(Action::LoadDashboard)?;
 
@@ -135,6 +135,10 @@ impl App {
             }
             (KeyModifiers::NONE, KeyCode::Char('?')) if !self.view_stack.active_view().captures_input() => {
                 self.view_stack.push(ViewId::Help);
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('l')) if !self.view_stack.active_view().captures_input() => {
+                self.view_stack.push(ViewId::LogViewer);
                 true
             }
             _ => false,

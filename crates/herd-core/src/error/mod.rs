@@ -19,6 +19,12 @@ pub enum HerdError {
 
     #[error("agent error: {0}")]
     Agent(#[from] AgentError),
+
+    #[error("pty error: {0}")]
+    Pty(#[from] PtyError),
+
+    #[error("database error: {0}")]
+    Database(#[from] DatabaseError),
 }
 
 #[derive(Debug, Error)]
@@ -109,6 +115,36 @@ pub enum AgentError {
 
     #[error("admin mode required but not available")]
     AdminRequired,
+}
+
+#[derive(Debug, Error)]
+pub enum PtyError {
+    #[error("session {session_id} already has a client attached")]
+    AlreadyAttached { session_id: String },
+
+    #[error("session {session_id} not found")]
+    SessionNotFound { session_id: String },
+
+    #[error("PTY I/O error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum DatabaseError {
+    #[error("database connection failed: {reason}")]
+    ConnectionFailed { reason: String },
+
+    #[error("query failed: {reason}")]
+    QueryFailed { reason: String },
+
+    #[error("record not found: {entity} with id {id}")]
+    NotFound { entity: String, id: String },
+
+    #[error("constraint violation: {reason}")]
+    ConstraintViolation { reason: String },
+
+    #[error("migration failed: {reason}")]
+    MigrationFailed { reason: String },
 }
 
 /// Convenience alias used throughout the crate.

@@ -106,5 +106,7 @@ pub(crate) fn resolved_config_from_spawn(cfg: &SpawnConfig) -> ResolvedProjectCo
         } else {
             Some(cfg.resume_args.clone())
         },
+        agent_type: cfg.agent_type.clone(),
+        session_id_pattern: cfg.session_id_pattern.clone(),
     }
 }

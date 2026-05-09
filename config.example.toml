@@ -13,6 +13,7 @@ agent_command   = ["copilot"]
 setup_commands  = []
 clone_base_dir  = "~/src"
 # max_worktrees_per_checkout = 8    # uncomment to set a global cap
+# auto_cleanup  = false             # auto-remove worktrees when task completes
 
 # ── Per-project configuration ────────────────────────────────────
 #
@@ -39,6 +40,16 @@ agent_command   = ["agency", "copilot"]
 setup_commands  = ["cargo build --release"]
 max_worktrees   = 4
 checkouts       = ['C:\src\hxcore']
+
+# Custom worktree commands (optional — omit to use plain git)
+# worktree_create_command = ["git", "worktree", "add", "--detach"]
+# worktree_remove_command = ["git", "worktree", "remove", "--force"]
+
+# Scripts to run before removing a worktree
+# cleanup_commands = ["make clean"]
+
+# Override the global auto_cleanup for this project
+# auto_cleanup = true
 
 [[projects]]
 name           = "herd"

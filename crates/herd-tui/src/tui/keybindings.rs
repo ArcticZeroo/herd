@@ -36,6 +36,7 @@ pub fn all_bindings() -> Vec<KeyBinding> {
         KeyBinding { keys: "2", description: "Projects", context: KeyContext::Global },
         KeyBinding { keys: "/", description: "Search tasks", context: KeyContext::Global },
         KeyBinding { keys: "?", description: "Help", context: KeyContext::Global },
+        KeyBinding { keys: "l", description: "Logs", context: KeyContext::Global },
         KeyBinding { keys: "j / ↓", description: "Move down", context: KeyContext::Dashboard },
         KeyBinding { keys: "k / ↑", description: "Move up", context: KeyContext::Dashboard },
         KeyBinding { keys: "Enter", description: "Attach to task", context: KeyContext::Dashboard },

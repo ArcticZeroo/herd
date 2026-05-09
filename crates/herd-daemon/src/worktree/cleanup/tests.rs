@@ -35,6 +35,8 @@ fn make_config(auto_cleanup: bool, cleanup_commands: Vec<String>) -> ResolvedPro
         cleanup_commands,
         auto_cleanup,
         resume_args: None,
+        agent_type: None,
+        session_id_pattern: None,
     }
 }
 

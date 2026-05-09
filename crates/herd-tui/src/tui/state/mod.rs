@@ -55,6 +55,7 @@ mod tests {
             agent_status: AgentStatus::NotStarted,
             initial_prompt: None,
             agent_session_id: None,
+            agent_type: None,
             created_at: now,
             updated_at: now,
         }

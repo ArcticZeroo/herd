@@ -185,6 +185,10 @@ fn run_migrations(conn: &Connection) -> Result<(), HerdError> {
         migrate_v3(conn)?;
     }
 
+    if current_version < 4 {
+        migrate_v4(conn)?;
+    }
+
     Ok(())
 }
 
@@ -238,6 +242,28 @@ fn migrate_v3(conn: &Connection) -> Result<(), HerdError> {
     .map_err(|e| {
         HerdError::Database(DatabaseError::MigrationFailed {
             reason: format!("v3 version insert failed: {e}"),
+        })
+    })?;
+
+    Ok(())
+}
+
+/// Migration v4: add agent_type column to tasks.
+fn migrate_v4(conn: &Connection) -> Result<(), HerdError> {
+    conn.execute_batch("ALTER TABLE tasks ADD COLUMN agent_type TEXT;")
+        .map_err(|e| {
+            HerdError::Database(DatabaseError::MigrationFailed {
+                reason: format!("v4 migration failed: {e}"),
+            })
+        })?;
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version) VALUES (?1)",
+        [4],
+    )
+    .map_err(|e| {
+        HerdError::Database(DatabaseError::MigrationFailed {
+            reason: format!("v4 version insert failed: {e}"),
         })
     })?;
 

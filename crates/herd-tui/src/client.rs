@@ -282,6 +282,7 @@ fn proto_task_to_core(t: herd_proto::Task) -> Task {
         agent_status: proto_agent_to_core(t.agent),
         initial_prompt: None,
         agent_session_id: None,
+        agent_type: None,
         created_at: proto_timestamp_to_datetime(t.created_at),
         updated_at: proto_timestamp_to_datetime(t.updated_at),
     }

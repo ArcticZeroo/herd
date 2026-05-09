@@ -26,6 +26,11 @@ pub struct AgentTypeConfig {
     pub command: Vec<String>,
     pub resume_args: Option<Vec<String>>,
     pub env: Option<HashMap<String, String>>,
+    /// Custom regex pattern for extracting session IDs from agent output.
+    /// Must contain exactly one capture group for the session ID.
+    /// Built-in types (copilot, claude) have patterns baked in;
+    /// set this for custom/unknown agent types that support resumption.
+    pub session_id_pattern: Option<String>,
 }
 
 /// Global defaults section.
@@ -184,14 +189,17 @@ impl HerdConfig {
         };
 
         // Determine resume_args from agent_type if applicable
-        let resume_args = if let Some(ref agent_type_name) = proj.agent_type {
-            self.defaults
+        let (resume_args, session_id_pattern) = if let Some(ref agent_type_name) = proj.agent_type {
+            let at = self.defaults
                 .agent_types
                 .iter()
-                .find(|at| at.name == *agent_type_name)
-                .and_then(|at| at.resume_args.clone())
+                .find(|at| at.name == *agent_type_name);
+            (
+                at.and_then(|at| at.resume_args.clone()),
+                at.and_then(|at| at.session_id_pattern.clone()),
+            )
         } else {
-            None
+            (None, None)
         };
 
         Some(ResolvedProjectConfig {
@@ -217,6 +225,8 @@ impl HerdConfig {
             cleanup_commands: proj.cleanup_commands.clone(),
             auto_cleanup: proj.auto_cleanup.unwrap_or(self.defaults.auto_cleanup),
             resume_args,
+            agent_type: proj.agent_type.clone(),
+            session_id_pattern,
         })
     }
 }
@@ -248,6 +258,12 @@ pub struct ResolvedProjectConfig {
     pub cleanup_commands: Vec<String>,
     pub auto_cleanup: bool,
     pub resume_args: Option<Vec<String>>,
+    /// The agent type name (e.g. "copilot", "claude", "my-custom-agent").
+    /// Used for session detection pattern selection and resumption strategy.
+    pub agent_type: Option<String>,
+    /// Custom regex for extracting session IDs from agent output.
+    /// Only needed for custom agent types; built-in types have patterns baked in.
+    pub session_id_pattern: Option<String>,
 }
 
 #[cfg(test)]
@@ -530,6 +546,7 @@ mod tests {
             [[defaults.agent_types]]
             name = "aider"
             command = ["aider"]
+            session_id_pattern = "Session: (\\S+)"
 
             [[projects]]
             name = "uses-claude"
@@ -546,23 +563,37 @@ mod tests {
             [[projects]]
             name = "uses-unknown-type"
             agent_type = "nonexistent"
+
+            [[projects]]
+            name = "uses-aider"
+            agent_type = "aider"
             "#,
         );
 
         // agent_type = "claude" → uses claude command
         let r1 = config.resolve_project("uses-claude").unwrap();
         assert_eq!(r1.agent_command, vec!["claude", "--json"]);
+        assert_eq!(r1.agent_type.as_deref(), Some("claude"));
+        assert!(r1.session_id_pattern.is_none());
 
         // explicit agent_command takes priority over agent_type
         let r2 = config.resolve_project("uses-explicit").unwrap();
         assert_eq!(r2.agent_command, vec!["my-agent"]);
+        assert_eq!(r2.agent_type.as_deref(), Some("claude"));
 
         // no agent_type, no agent_command → uses default
         let r3 = config.resolve_project("uses-default").unwrap();
         assert_eq!(r3.agent_command, vec!["default-agent"]);
+        assert!(r3.agent_type.is_none());
 
         // unknown agent_type → falls back to default
         let r4 = config.resolve_project("uses-unknown-type").unwrap();
         assert_eq!(r4.agent_command, vec!["default-agent"]);
+
+        // aider has a custom session_id_pattern
+        let r5 = config.resolve_project("uses-aider").unwrap();
+        assert_eq!(r5.agent_command, vec!["aider"]);
+        assert_eq!(r5.agent_type.as_deref(), Some("aider"));
+        assert_eq!(r5.session_id_pattern.as_deref(), Some(r"Session: (\S+)"));
     }
 }
