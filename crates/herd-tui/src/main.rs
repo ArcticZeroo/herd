@@ -1,5 +1,6 @@
 pub mod attach;
 pub mod client;
+pub mod commands;
 pub mod list;
 pub mod terminal;
 pub mod tui;
@@ -46,6 +47,34 @@ enum Commands {
         #[arg(short, long)]
         active: bool,
     },
+    /// Show daemon status and task summary
+    Status,
+    /// Create a new task
+    New {
+        /// Project name / task title
+        project_name: String,
+        /// Git branch (defaults to "main")
+        #[arg(short, long)]
+        branch: Option<String>,
+        /// Initial prompt for the agent
+        #[arg(long)]
+        prompt: Option<String>,
+    },
+    /// Resume a paused task's agent
+    Resume {
+        /// Task ID to resume
+        task_id: String,
+    },
+    /// Stop a task's agent
+    Stop {
+        /// Task ID to stop
+        task_id: String,
+    },
+    /// Search tasks
+    Search {
+        /// Search query
+        query: String,
+    },
 }
 
 #[tokio::main]
@@ -75,6 +104,31 @@ async fn main() -> Result<()> {
         }
         Some(Commands::List { project, active }) => {
             list::run_list(&cli.endpoint, project.as_deref(), active).await?;
+        }
+        Some(Commands::Status) => {
+            commands::run_status(&cli.endpoint).await?;
+        }
+        Some(Commands::New {
+            project_name,
+            branch,
+            prompt,
+        }) => {
+            commands::run_new(
+                &cli.endpoint,
+                &project_name,
+                branch.as_deref(),
+                prompt.as_deref(),
+            )
+            .await?;
+        }
+        Some(Commands::Resume { task_id }) => {
+            commands::run_resume(&cli.endpoint, &task_id).await?;
+        }
+        Some(Commands::Stop { task_id }) => {
+            commands::run_stop(&cli.endpoint, &task_id).await?;
+        }
+        Some(Commands::Search { query }) => {
+            commands::run_search(&cli.endpoint, &query).await?;
         }
         None => {
             // Default: launch TUI dashboard
@@ -142,5 +196,86 @@ mod tests {
     fn test_cli_parsing_custom_endpoint() {
         let cli = Cli::parse_from(["herd", "--endpoint", "http://localhost:9090", "list"]);
         assert_eq!(cli.endpoint, "http://localhost:9090");
+    }
+
+    #[test]
+    fn test_cli_parsing_status() {
+        let cli = Cli::parse_from(["herd", "status"]);
+        assert!(matches!(cli.command, Some(super::Commands::Status)));
+    }
+
+    #[test]
+    fn test_cli_parsing_new_minimal() {
+        let cli = Cli::parse_from(["herd", "new", "my-project"]);
+        match cli.command {
+            Some(super::Commands::New {
+                project_name,
+                branch,
+                prompt,
+            }) => {
+                assert_eq!(project_name, "my-project");
+                assert!(branch.is_none());
+                assert!(prompt.is_none());
+            }
+            _ => panic!("expected New command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_new_full() {
+        let cli = Cli::parse_from([
+            "herd",
+            "new",
+            "my-project",
+            "--branch",
+            "feature/foo",
+            "--prompt",
+            "Fix the login bug",
+        ]);
+        match cli.command {
+            Some(super::Commands::New {
+                project_name,
+                branch,
+                prompt,
+            }) => {
+                assert_eq!(project_name, "my-project");
+                assert_eq!(branch.as_deref(), Some("feature/foo"));
+                assert_eq!(prompt.as_deref(), Some("Fix the login bug"));
+            }
+            _ => panic!("expected New command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_resume() {
+        let cli = Cli::parse_from(["herd", "resume", "abc-123"]);
+        match cli.command {
+            Some(super::Commands::Resume { task_id }) => {
+                assert_eq!(task_id, "abc-123");
+            }
+            _ => panic!("expected Resume command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_stop() {
+        let cli = Cli::parse_from(["herd", "stop", "abc-123"]);
+        match cli.command {
+            Some(super::Commands::Stop { task_id }) => {
+                assert_eq!(task_id, "abc-123");
+            }
+            _ => panic!("expected Stop command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_search() {
+        let cli = Cli::parse_from(["herd", "search", "login bug"]);
+        match cli.command {
+            Some(super::Commands::Search { query }) => {
+                assert_eq!(query, "login bug");
+            }
+            _ => panic!("expected Search command"),
+        }
     }
 }
