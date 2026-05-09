@@ -208,11 +208,21 @@ env = { CLAUDE_MODEL = "claude-sonnet-4-20250514" }
 name = "Aider"
 command = ["aider", "--yes"]
 env = { OPENAI_API_KEY = "sk-..." }
+# Custom regex to extract session IDs from agent output (one capture group required)
+session_id_pattern = "Session: (\\S+)"
 ```
 
 ### Resume support
 
 The `resume_args` field enables session resumption. When herd detects an existing agent session for a worktree, it appends `resume_args` to `command` instead of starting fresh. This avoids losing context when an agent is restarted.
+
+### Session detection
+
+herd automatically detects session IDs from agent output to enable resumption:
+
+- **Built-in agents** (`copilot`, `claude`) have baked-in detection patterns — no configuration needed.
+- **Custom agents** can provide a `session_id_pattern` regex with exactly one capture group. herd scans the agent's stdout for matches and stores the captured session ID.
+- **Agents without detection**: If no pattern is configured and the agent type isn't built-in, session detection is skipped. The agent will always start fresh (no resumption).
 
 If `resume_args` is not set, the agent is always started with a clean session.
 
