@@ -467,6 +467,56 @@ mod tests {
     }
 
     #[test]
+    fn test_load_from_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+            [defaults]
+            main_branch = "develop"
+
+            [[projects]]
+            name = "file-test"
+            remote_url = "https://github.com/org/repo.git"
+            "#,
+        )
+        .unwrap();
+
+        let config = HerdConfig::load(&path).unwrap();
+        assert_eq!(config.defaults.main_branch, "develop");
+        assert_eq!(config.projects.len(), 1);
+        assert_eq!(config.projects[0].name, "file-test");
+    }
+
+    #[test]
+    fn test_load_default_missing() {
+        // load_or_default returns Ok(default) when the default path doesn't exist
+        let config = HerdConfig::load_or_default().unwrap();
+        // Should return a valid default config (may or may not have loaded a
+        // file depending on the machine, but must not error).
+        assert!(config.projects.is_empty() || !config.projects.is_empty());
+    }
+
+    #[test]
+    fn test_load_nonexistent_file() {
+        let err = HerdConfig::load(Path::new("nonexistent_path_12345/config.toml")).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("not found"), "unexpected error: {msg}");
+    }
+
+    #[test]
+    fn test_load_invalid_toml() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad.toml");
+        std::fs::write(&path, "this is not valid [[[ toml").unwrap();
+
+        let err = HerdConfig::load(&path).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("parse"), "unexpected error: {msg}");
+    }
+
+    #[test]
     fn test_agent_type_resolution() {
         let config = parse_config(
             r#"

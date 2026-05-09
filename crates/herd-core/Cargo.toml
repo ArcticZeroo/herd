@@ -12,3 +12,6 @@ chrono = { workspace = true }
 uuid = { workspace = true }
 directories = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
