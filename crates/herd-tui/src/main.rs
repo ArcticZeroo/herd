@@ -1,6 +1,8 @@
 pub mod attach;
 pub mod client;
 pub mod commands;
+pub mod doctor;
+pub mod init;
 pub mod list;
 pub mod terminal;
 pub mod tui;
@@ -75,6 +77,14 @@ enum Commands {
         /// Search query
         query: String,
     },
+    /// Run diagnostic checks on config, daemon, agents, and projects
+    Doctor,
+    /// Initialize herd configuration
+    Init {
+        /// Force overwrite existing config
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[tokio::main]
@@ -129,6 +139,12 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Search { query }) => {
             commands::run_search(&cli.endpoint, &query).await?;
+        }
+        Some(Commands::Doctor) => {
+            doctor::run_doctor(&cli.endpoint).await?;
+        }
+        Some(Commands::Init { force }) => {
+            init::run_init(force).await?;
         }
         None => {
             // Default: launch TUI dashboard
@@ -276,6 +292,34 @@ mod tests {
                 assert_eq!(query, "login bug");
             }
             _ => panic!("expected Search command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_doctor() {
+        let cli = Cli::parse_from(["herd", "doctor"]);
+        assert!(matches!(cli.command, Some(super::Commands::Doctor)));
+    }
+
+    #[test]
+    fn test_cli_parsing_init() {
+        let cli = Cli::parse_from(["herd", "init"]);
+        match cli.command {
+            Some(super::Commands::Init { force }) => {
+                assert!(!force);
+            }
+            _ => panic!("expected Init command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_init_force() {
+        let cli = Cli::parse_from(["herd", "init", "--force"]);
+        match cli.command {
+            Some(super::Commands::Init { force }) => {
+                assert!(force);
+            }
+            _ => panic!("expected Init command"),
         }
     }
 }

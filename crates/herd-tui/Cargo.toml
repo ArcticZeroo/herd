@@ -19,5 +19,8 @@ futures = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
 clap = { workspace = true }
+directories = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+tempfile = "3"
+toml = { workspace = true }
