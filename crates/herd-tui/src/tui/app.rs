@@ -115,30 +115,47 @@ impl App {
             }
             (KeyModifiers::NONE, KeyCode::Esc) => {
                 if self.view_stack.can_pop() {
-                    self.view_stack.pop();
+                    let _ = self.action_tx.send(Action::PopView);
                     true
                 } else {
                     false
                 }
             }
             (KeyModifiers::NONE, KeyCode::Char('1')) if !self.view_stack.active_view().captures_input() => {
-                self.view_stack.switch_to(ViewId::Dashboard);
+                let _ = self.action_tx.send(Action::SwitchView(ViewId::Dashboard));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('2')) if !self.view_stack.active_view().captures_input() => {
-                self.view_stack.switch_to(ViewId::ProjectBrowser);
+                let _ = self.action_tx.send(Action::SwitchView(ViewId::ProjectBrowser));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('/')) if !self.view_stack.active_view().captures_input() => {
-                self.view_stack.push(ViewId::TaskSearch);
+                let _ = self.action_tx.send(Action::PushView(ViewId::TaskSearch));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('?')) if !self.view_stack.active_view().captures_input() => {
-                self.view_stack.push(ViewId::Help);
+                let _ = self.action_tx.send(Action::PushView(ViewId::Help));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('l')) if !self.view_stack.active_view().captures_input() => {
-                self.view_stack.push(ViewId::LogViewer);
+                let _ = self.action_tx.send(Action::PushView(ViewId::LogViewer));
+                true
+            }
+            // Arrow keys to switch between root views (Dashboard ↔ Projects)
+            (KeyModifiers::NONE, KeyCode::Left) if !self.view_stack.active_view().captures_input() && !self.view_stack.can_pop() => {
+                let target = match self.view_stack.active_id() {
+                    ViewId::ProjectBrowser => ViewId::Dashboard,
+                    _ => return false,
+                };
+                let _ = self.action_tx.send(Action::SwitchView(target));
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Right) if !self.view_stack.active_view().captures_input() && !self.view_stack.can_pop() => {
+                let target = match self.view_stack.active_id() {
+                    ViewId::Dashboard => ViewId::ProjectBrowser,
+                    _ => return false,
+                };
+                let _ = self.action_tx.send(Action::SwitchView(target));
                 true
             }
             _ => false,
