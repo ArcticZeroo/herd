@@ -6,11 +6,16 @@ use tracing::{debug, error, info};
 
 use herd_core::error::{GitError, HerdError};
 
+mod worktree_ops;
+
+#[cfg(test)]
+mod tests;
+
 /// Thin async wrapper around git CLI commands.
 pub struct Git;
 
 impl Git {
-    async fn run(cwd: &Path, args: &[&str]) -> Result<String, HerdError> {
+    pub(crate) async fn run(cwd: &Path, args: &[&str]) -> Result<String, HerdError> {
         let display_cmd = format!("git {}", args.join(" "));
         debug!(cwd = %cwd.display(), cmd = %display_cmd, "running git command");
 
@@ -87,41 +92,6 @@ impl Git {
         Self::run(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await
     }
 
-    pub async fn worktree_add(
-        repo: &Path,
-        worktree_path: &Path,
-        branch: &str,
-        start_point: &str,
-    ) -> Result<(), HerdError> {
-        info!(
-            repo = %repo.display(),
-            path = %worktree_path.display(),
-            branch,
-            start_point,
-            "creating worktree"
-        );
-
-        let wt = worktree_path.to_string_lossy();
-        Self::run(repo, &["worktree", "add", "-b", branch, &wt, start_point]).await?;
-        Ok(())
-    }
-
-    pub async fn worktree_remove(repo: &Path, worktree_path: &Path) -> Result<(), HerdError> {
-        let wt = worktree_path.to_string_lossy();
-        Self::run(repo, &["worktree", "remove", "--force", &wt]).await?;
-        Ok(())
-    }
-
-    pub async fn worktree_list(repo: &Path) -> Result<Vec<PathBuf>, HerdError> {
-        let output = Self::run(repo, &["worktree", "list", "--porcelain"]).await?;
-        let paths = output
-            .lines()
-            .filter_map(|line| line.strip_prefix("worktree "))
-            .map(PathBuf::from)
-            .collect();
-        Ok(paths)
-    }
-
     pub async fn is_dirty(worktree: &Path) -> Result<bool, HerdError> {
         let output = Self::run(worktree, &["status", "--porcelain"]).await?;
         Ok(!output.is_empty())
@@ -132,22 +102,42 @@ impl Git {
         Ok(())
     }
 
-    pub fn worktree_dir_name(branch: &str) -> String {
-        branch.replace('/', "-")
+    /// Check if a branch has been merged into the target branch (locally).
+    pub async fn is_branch_merged(
+        repo: &Path,
+        branch: &str,
+        target: &str,
+    ) -> Result<bool, HerdError> {
+        let output = Self::run(repo, &["branch", "--merged", target]).await?;
+        let merged = output
+            .lines()
+            .any(|line| line.trim().trim_start_matches("* ") == branch);
+        Ok(merged)
     }
 
-    pub fn worktree_path(checkout_root: &Path, branch: &str) -> PathBuf {
-        let checkout_name = checkout_root
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "repo".to_string());
+    /// Check if a branch has been merged into the remote target branch.
+    /// Uses `git log --oneline origin/<target>..<branch>` — if empty, branch is merged.
+    pub async fn is_branch_merged_remote(
+        repo: &Path,
+        branch: &str,
+        remote_target: &str,
+    ) -> Result<bool, HerdError> {
+        let range = format!("{remote_target}..{branch}");
+        let output = Self::run(repo, &["log", "--oneline", &range]).await?;
+        Ok(output.is_empty())
+    }
 
-        let wt_suffix = Self::worktree_dir_name(branch);
-        let wt_dir = format!("{checkout_name}--{wt_suffix}");
-
-        checkout_root
-            .parent()
-            .unwrap_or(checkout_root)
-            .join(wt_dir)
+    /// Check if a branch exists on a remote.
+    pub async fn remote_branch_exists(repo: &Path, branch: &str) -> Result<bool, HerdError> {
+        let result = Self::run(
+            repo,
+            &["ls-remote", "--heads", "origin", branch],
+        )
+        .await;
+        match result {
+            Ok(output) => Ok(!output.is_empty()),
+            Err(HerdError::Git(GitError::CommandFailed { .. })) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 }
