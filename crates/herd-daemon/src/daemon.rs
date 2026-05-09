@@ -32,7 +32,7 @@ pub struct Daemon {
     config: HerdConfig,
     db: Arc<Database>,
     process_manager: Arc<ProcessManager>,
-    _pty_registry: Arc<PtyRegistry>,
+    pty_registry: Arc<PtyRegistry>,
     cleanup_manager: Arc<CleanupManager>,
     shutdown_tx: broadcast::Sender<()>,
 }
@@ -60,13 +60,13 @@ impl Daemon {
             config,
             db,
             process_manager,
-            _pty_registry: pty_registry,
+            pty_registry,
             cleanup_manager,
             shutdown_tx,
         })
     }
 
-    /// Create a daemon with an in-memory database (for testing).
+    /// Create a daemon with an in-memory database (for tests).
     #[cfg(test)]
     pub async fn new_in_memory(config: HerdConfig) -> Result<Self> {
         let db = Database::in_memory()
@@ -85,7 +85,7 @@ impl Daemon {
             config,
             db,
             process_manager,
-            _pty_registry: pty_registry,
+            pty_registry,
             cleanup_manager,
             shutdown_tx,
         })
@@ -115,31 +115,24 @@ impl Daemon {
 
         let mut shutdown_rx = self.shutdown_tx.subscribe();
 
-        // Placeholder: start a basic tonic server. Real gRPC services will be wired in later.
-        let server_handle = tokio::spawn(async move {
-            let _router = tonic::transport::Server::builder();
-            // serve_with_shutdown requires a service; use a dummy TCP listener instead
-            let listener = tokio::net::TcpListener::bind(addr).await?;
-            tracing::info!("gRPC listener bound on {addr}");
-            // Accept connections until we're told to stop
-            loop {
-                tokio::select! {
-                    result = listener.accept() => {
-                        match result {
-                            Ok((_stream, peer)) => {
-                                tracing::debug!("connection from {peer} (no services registered yet)");
-                                // Drop the connection — no services to handle it
-                            }
-                            Err(e) => {
-                                tracing::warn!("accept error: {e}");
-                            }
-                        }
-                    }
-                }
-            }
-            #[allow(unreachable_code)]
-            Ok::<(), anyhow::Error>(())
+        // Build shared AppState from daemon's subsystems
+        let state = Arc::new(crate::grpc::AppState {
+            db: Arc::clone(&self.db),
+            process_manager: Arc::clone(&self.process_manager),
+            pty_registry: Arc::clone(&self.pty_registry),
+            start_time: std::time::Instant::now(),
+            shutdown_flag: std::sync::atomic::AtomicBool::new(false),
         });
+
+        // Start gRPC server with graceful shutdown support
+        let grpc_shutdown_rx = self.shutdown_tx.subscribe();
+        let state_clone = Arc::clone(&state);
+        let server_handle =
+            tokio::spawn(
+                async move {
+                    crate::grpc::run_server(state_clone, addr, Some(grpc_shutdown_rx)).await
+                },
+            );
 
         // Wait for Ctrl+C or broadcast shutdown
         tokio::select! {
@@ -151,7 +144,12 @@ impl Daemon {
             }
         }
 
-        // Graceful shutdown
+        // Signal shutdown to AppState consumers
+        state
+            .shutdown_flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        // Graceful shutdown — send the broadcast so the gRPC server stops
         self.do_shutdown(&pid_path).await?;
 
         // Stop merge detector
@@ -160,9 +158,12 @@ impl Daemon {
             let _ = handle.await;
         }
 
-        // Abort the server task
-        server_handle.abort();
-        let _ = server_handle.await;
+        // Wait for the gRPC server to finish (it received shutdown via its own receiver)
+        match server_handle.await {
+            Ok(Ok(())) => tracing::info!("gRPC server stopped cleanly"),
+            Ok(Err(e)) => tracing::warn!("gRPC server error: {e}"),
+            Err(e) => tracing::warn!("gRPC server task error: {e}"),
+        }
 
         Ok(())
     }
@@ -322,6 +323,54 @@ mod tests {
 
         // Receiver should get the signal
         let result = rx.recv().await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_daemon_serves_grpc() {
+        use std::sync::atomic::AtomicBool;
+        use std::time::Instant;
+
+        let config = HerdConfig::default();
+        let daemon = Daemon::new_in_memory(config).await.unwrap();
+
+        // Build AppState from the daemon's subsystems
+        let state = Arc::new(crate::grpc::AppState {
+            db: Arc::clone(&daemon.db),
+            process_manager: Arc::clone(&daemon.process_manager),
+            pty_registry: Arc::clone(&daemon.pty_registry),
+            start_time: Instant::now(),
+            shutdown_flag: AtomicBool::new(false),
+        });
+
+        // Bind to a random port
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener); // free the port for the gRPC server
+
+        let (shutdown_tx, shutdown_rx) = broadcast::channel::<()>(1);
+        let state_clone = Arc::clone(&state);
+        let server_handle = tokio::spawn(async move {
+            crate::grpc::run_server(state_clone, addr, Some(shutdown_rx)).await
+        });
+
+        // Give the server a moment to start
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        // Connect and call GetDaemonInfo
+        let endpoint = format!("http://{addr}");
+        let mut client =
+            herd_proto::daemon_service_client::DaemonServiceClient::connect(endpoint)
+                .await
+                .unwrap();
+
+        let resp = client.get_daemon_info(()).await.unwrap();
+        let info = resp.into_inner();
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+
+        // Shut down
+        let _ = shutdown_tx.send(());
+        let result = server_handle.await.unwrap();
         assert!(result.is_ok());
     }
 }
