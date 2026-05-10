@@ -34,7 +34,7 @@ impl EventLoop {
             tokio::select! {
                 maybe_ct = self.crossterm_events.next() => {
                     match maybe_ct {
-                        Some(Ok(CtEvent::Key(key))) => return AppEvent::Key(key),
+                        Some(Ok(CtEvent::Key(key))) if key.kind == crossterm::event::KeyEventKind::Press => return AppEvent::Key(key),
                         Some(Ok(CtEvent::Resize(w, h))) => return AppEvent::Resize(w, h),
                         Some(Ok(_)) => continue,
                         Some(Err(_)) => continue,
