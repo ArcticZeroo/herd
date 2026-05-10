@@ -106,7 +106,7 @@ mod tests {
 
     fn setup() -> Database {
         let db = Database::in_memory().unwrap();
-        db.create_project("test-proj", "/repo/test", "").unwrap();
+        db.create_project("test-proj", "/repo/test", "", "", &[], "").unwrap();
         db
     }
 

@@ -250,7 +250,14 @@ impl Daemon {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
 
-            match self.db.create_project(&project.name, &repo_path, "") {
+            match self.db.create_project(
+                &project.name,
+                &repo_path,
+                "",
+                project.remote_url.as_deref().unwrap_or(""),
+                &[],
+                project.main_branch.as_deref().unwrap_or("main"),
+            ) {
                 Ok(row) => {
                     tracing::info!("registered project '{}' (id={})", project.name, row.id);
                 }

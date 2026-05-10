@@ -167,7 +167,7 @@ mod tests {
 
     fn setup() -> (Database, String) {
         let db = Database::in_memory().unwrap();
-        let p = db.create_project("wt-proj", "/repo/wt", "").unwrap();
+        let p = db.create_project("wt-proj", "/repo/wt", "", "", &[], "").unwrap();
         (db, p.id)
     }
 

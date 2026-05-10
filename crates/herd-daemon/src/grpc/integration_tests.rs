@@ -136,6 +136,7 @@ async fn test_full_task_lifecycle() {
             name: "task-lifecycle".into(),
             repo_path: "/repos/tasks".into(),
             description: String::new(),
+            ..Default::default()
         })
         .await
         .unwrap()
@@ -213,6 +214,7 @@ async fn test_task_search() {
             name: "search-proj".into(),
             repo_path: "/repos/search".into(),
             description: String::new(),
+            ..Default::default()
         })
         .await
         .unwrap()
@@ -304,6 +306,7 @@ async fn test_task_archival_flow() {
             name: "archive-proj".into(),
             repo_path: "/repos/archive".into(),
             description: String::new(),
+            ..Default::default()
         })
         .await
         .unwrap()
@@ -390,6 +393,7 @@ async fn test_task_archival_flow() {
             name: "archive-proj-2".into(),
             repo_path: "/repos/archive2".into(),
             description: String::new(),
+            ..Default::default()
         })
         .await
         .unwrap()
@@ -447,4 +451,56 @@ async fn test_task_archival_flow() {
     assert_eq!(found.tasks[0].title, "Archivable search task");
 
     let _ = shutdown_tx.send(());
+}
+
+// ---------------------------------------------------------------------------
+// Test 6: AddCheckout RPC
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_add_checkout_integration() {
+    let (mut projects, _tasks, _agents, _daemon, _shutdown) = setup_test_server().await;
+
+    // Create a project with initial checkouts.
+    let created = projects
+        .create_project(CreateProjectRequest {
+            name: "checkout-proj".into(),
+            repo_path: "/repos/checkout".into(),
+            description: String::new(),
+            remote_url: "https://github.com/example/repo".into(),
+            checkouts: vec!["/initial/checkout".into()],
+            main_branch: "develop".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(created.remote_url, "https://github.com/example/repo");
+    assert_eq!(created.checkouts, vec!["/initial/checkout"]);
+    assert_eq!(created.main_branch, "develop");
+
+    // Add a new checkout via AddCheckout RPC.
+    let updated = projects
+        .add_checkout(AddCheckoutRequest {
+            project_id: created.id.clone(),
+            checkout_path: "/second/checkout".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(updated.checkouts, vec!["/initial/checkout", "/second/checkout"]);
+
+    // Verify the project retains all fields via GetProject.
+    let fetched = projects
+        .get_project(GetProjectRequest {
+            id: created.id.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(fetched.remote_url, "https://github.com/example/repo");
+    assert_eq!(fetched.checkouts, vec!["/initial/checkout", "/second/checkout"]);
+    assert_eq!(fetched.main_branch, "develop");
 }

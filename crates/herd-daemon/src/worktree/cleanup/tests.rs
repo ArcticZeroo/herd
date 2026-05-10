@@ -42,7 +42,7 @@ fn make_config(auto_cleanup: bool, cleanup_commands: Vec<String>) -> ResolvedPro
 
 fn setup_db() -> (Arc<Database>, String) {
     let db = Database::in_memory().unwrap();
-    let project = db.create_project("test-project", "/repo", "").unwrap();
+    let project = db.create_project("test-project", "/repo", "", "", &[], "").unwrap();
     (Arc::new(db), project.id)
 }
 
