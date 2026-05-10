@@ -131,12 +131,19 @@ pub struct TaskWizardState {
     pub selected_project: Option<usize>,
     pub branch_name: String,
     pub initial_prompt: String,
+    /// Detected worktrees for selected project (populated after project selection).
+    pub worktrees: Vec<GitWorktree>,
+    /// Index into worktrees list; 0 = "Create new branch", 1.. = existing worktrees.
+    pub selected_worktree: usize,
+    /// When true, user chose an existing worktree (skip BranchName step).
+    pub using_existing_worktree: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WizardStep {
     #[default]
     SelectProject,
+    SelectWorktree,
     BranchName,
     InitialPrompt,
 }
@@ -144,7 +151,8 @@ pub enum WizardStep {
 impl WizardStep {
     pub fn next(self) -> Option<Self> {
         match self {
-            Self::SelectProject => Some(Self::BranchName),
+            Self::SelectProject => Some(Self::SelectWorktree),
+            Self::SelectWorktree => Some(Self::BranchName),
             Self::BranchName => Some(Self::InitialPrompt),
             Self::InitialPrompt => None,
         }
@@ -153,14 +161,16 @@ impl WizardStep {
     pub fn prev(self) -> Option<Self> {
         match self {
             Self::SelectProject => None,
-            Self::BranchName => Some(Self::SelectProject),
-            Self::InitialPrompt => Some(Self::BranchName),
+            Self::SelectWorktree => Some(Self::SelectProject),
+            Self::BranchName => Some(Self::SelectWorktree),
+            Self::InitialPrompt => Some(Self::SelectWorktree),
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
             Self::SelectProject => "Select Project",
+            Self::SelectWorktree => "Worktree",
             Self::BranchName => "Branch Name",
             Self::InitialPrompt => "Initial Prompt",
         }
