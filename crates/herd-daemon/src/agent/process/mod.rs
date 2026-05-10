@@ -149,6 +149,24 @@ impl ProcessManager {
 
         info!(task_id, cmd = %cmd, cwd = %cwd.display(), "spawning agent");
 
+        // On Windows, spawn through `cmd /c` so that .cmd/.bat shims (e.g. npm
+        // global installs) are resolved via PATH. Direct Command::new("copilot")
+        // won't find "copilot.cmd".
+        #[cfg(windows)]
+        let mut child = Command::new("cmd")
+            .arg("/c")
+            .arg(cmd)
+            .args(&full_args)
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| AgentError::StartFailed {
+                reason: format!("failed to spawn {:?}: {}", cmd, e),
+            })?;
+
+        #[cfg(not(windows))]
         let mut child = Command::new(cmd)
             .args(&full_args)
             .current_dir(&cwd)
