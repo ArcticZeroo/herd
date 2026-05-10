@@ -126,7 +126,7 @@ impl View for DashboardView {
                     let current = state.tasks.iter().find(|t| t.id == *task_id);
                     let new_status = match current.map(|t| &t.status) {
                         Some(TaskStatus::Active) => TaskStatus::Paused,
-                        Some(TaskStatus::Paused) => TaskStatus::Active,
+                        Some(TaskStatus::Paused) | Some(TaskStatus::Failed) => TaskStatus::Active,
                         _ => return true,
                     };
                     let _ = action_tx.send(Action::SetTaskStatus(*task_id, new_status));
@@ -468,6 +468,7 @@ impl DashboardView {
             Some(DashboardItem::Task(task_id)) => {
                 match state.tasks.iter().find(|t| t.id == *task_id).map(|t| &t.status) {
                     Some(TaskStatus::Paused) => " resume  ",
+                    Some(TaskStatus::Failed) => " retry  ",
                     _ => " pause  ",
                 }
             }
