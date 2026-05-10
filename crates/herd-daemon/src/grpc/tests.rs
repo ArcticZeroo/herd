@@ -213,7 +213,7 @@ async fn test_task_status_updates() {
     let mut client = TaskServiceClient::connect(endpoint(addr)).await.unwrap();
 
     // Create task — daemon launches full lifecycle (provision + spawn),
-    // but test has no git roots so it stays Active with a status_message warning.
+    // but test has no project config so it ends up Failed with a status_message.
     let resp = client
         .create_task(CreateTaskRequest {
             project_id: project.id.clone(),
@@ -227,7 +227,7 @@ async fn test_task_status_updates() {
         .await
         .unwrap();
     let task = resp.into_inner();
-    assert_eq!(task.status, herd_proto::TaskStatus::Active as i32);
+    assert_eq!(task.status, herd_proto::TaskStatus::Failed as i32);
 
     // Pause task
     let resp = client
@@ -238,14 +238,14 @@ async fn test_task_status_updates() {
         .unwrap();
     assert_eq!(resp.into_inner().status, herd_proto::TaskStatus::Paused as i32);
 
-    // Resume via start_task
+    // Resume via start_task — will also fail (no config), so stays Failed
     let resp = client
         .start_task(StartTaskRequest {
             id: task.id.clone(),
         })
         .await
         .unwrap();
-    assert_eq!(resp.into_inner().status, herd_proto::TaskStatus::Active as i32);
+    assert_eq!(resp.into_inner().status, herd_proto::TaskStatus::Failed as i32);
 
     // Complete task
     let resp = client

@@ -38,7 +38,7 @@ impl TaskServiceImpl {
             None => {
                 status_message = "Project not found in database".to_string();
                 tracing::warn!(task_id = %task_id, "cannot launch: project not found");
-                self.state.db.update_task_status(task_id, "active").ok();
+                self.state.db.update_task_status(task_id, "failed").ok();
                 self.persist_status_message(task_id, &status_message);
                 let row = self.get_task_or_not_found(task_id)?;
                 return Ok((row, status_message));
@@ -52,7 +52,7 @@ impl TaskServiceImpl {
                     project_row.name, project_row.name
                 );
                 tracing::warn!(task_id = %task_id, project = %project_row.name, "cannot launch: no config");
-                self.state.db.update_task_status(task_id, "active").ok();
+                self.state.db.update_task_status(task_id, "failed").ok();
                 self.persist_status_message(task_id, &status_message);
                 let row = self.get_task_or_not_found(task_id)?;
                 return Ok((row, status_message));
@@ -68,7 +68,7 @@ impl TaskServiceImpl {
                 Err(msg) => {
                     status_message = format!("Worktree provisioning failed: {msg}");
                     tracing::warn!(task_id = %task_id, reason = %status_message, "worktree provisioning failed");
-                    self.state.db.update_task_status(task_id, "active").ok();
+                    self.state.db.update_task_status(task_id, "failed").ok();
                     self.persist_status_message(task_id, &status_message);
                     let row = self.get_task_or_not_found(task_id)?;
                     return Ok((row, status_message));
@@ -104,6 +104,7 @@ impl TaskServiceImpl {
                 Err(e) => {
                     status_message = format!("Agent spawn failed: {e}");
                     tracing::warn!(task_id = %task_id, error = %e, "failed to spawn agent");
+                    self.state.db.update_task_status(task_id, "failed").ok();
                     self.persist_status_message(task_id, &status_message);
                 }
             }
