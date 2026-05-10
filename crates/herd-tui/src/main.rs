@@ -158,7 +158,36 @@ async fn main() -> Result<()> {
             register::run_register(name.as_deref(), path.as_deref()).await?;
         }
         None => {
-            // Default: launch TUI dashboard
+            // Ensure daemon is running (auto-start/restart as needed)
+            use herd_tui::daemon_lifecycle::{ensure_daemon, DaemonStatus};
+            match ensure_daemon(&cli.endpoint).await {
+                Ok(DaemonStatus::Ready) => {}
+                Ok(DaemonStatus::Started) => {
+                    eprintln!("Started herd daemon.");
+                }
+                Ok(DaemonStatus::Restarted) => {
+                    eprintln!("Restarted daemon (updated to v{}).", env!("CARGO_PKG_VERSION"));
+                }
+                Ok(DaemonStatus::VersionMismatch { daemon_version, our_version, active_agents }) => {
+                    eprintln!(
+                        "⚠ Daemon v{} is outdated (you have v{}), but {} active agent(s) prevent restart.",
+                        daemon_version, our_version, active_agents
+                    );
+                    eprintln!("  The daemon will be restarted when agents finish.");
+                }
+                Ok(DaemonStatus::ClientOutdated { daemon_version, our_version }) => {
+                    eprintln!(
+                        "⚠ Your CLI (v{}) is older than the daemon (v{}). Consider updating.",
+                        our_version, daemon_version
+                    );
+                }
+                Err(e) => {
+                    eprintln!("⚠ Could not start daemon: {e}");
+                    eprintln!("  The TUI will run but won't be able to manage tasks.");
+                }
+            }
+
+            // Launch TUI dashboard
             let config = DaemonConfig {
                 endpoint: cli.endpoint,
             };
