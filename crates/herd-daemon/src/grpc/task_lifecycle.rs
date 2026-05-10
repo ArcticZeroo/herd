@@ -89,11 +89,16 @@ impl TaskServiceImpl {
         }
 
         // Spawn agent
+        let initial_prompt = if !row.description.is_empty() {
+            Some(row.description.as_str())
+        } else {
+            None
+        };
         if self.state.process_manager.get_status(task_id).is_none() {
             match self
                 .state
                 .process_manager
-                .spawn_agent(task_id, &resolved, &worktree_path, None, session_id.as_deref())
+                .spawn_agent(task_id, &resolved, &worktree_path, initial_prompt, session_id.as_deref())
                 .await
             {
                 Ok(mp) => {

@@ -145,6 +145,13 @@ impl ProcessManager {
                 .unwrap_or_else(|| vec!["--resume".to_string()]);
             full_args.extend(resume_args);
             full_args.push(session_id.to_string());
+        } else if let Some(prompt) = initial_prompt {
+            // Pass the initial prompt via -p flag (copilot CLI needs this
+            // in non-interactive mode; stdin alone doesn't work).
+            if !prompt.is_empty() {
+                full_args.push("-p".to_string());
+                full_args.push(prompt.to_string());
+            }
         }
 
         info!(task_id, cmd = %cmd, cwd = %cwd.display(), "spawning agent");
@@ -233,24 +240,8 @@ impl ProcessManager {
             });
         }
 
-        // Feed initial prompt to stdin if provided, otherwise drop stdin
-        // so the child process doesn't block waiting for input.
-        if let Some(prompt) = initial_prompt {
-            if let Some(mut stdin) = child.stdin.take() {
-                let prompt_bytes = prompt.to_string();
-                tokio::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    use tokio::io::AsyncWriteExt;
-                    let _ = stdin.write_all(prompt_bytes.as_bytes()).await;
-                    let _ = stdin.write_all(b"\n").await;
-                    let _ = stdin.flush().await;
-                    // stdin is dropped here, closing the pipe
-                });
-            }
-        } else {
-            // Drop stdin immediately so the child doesn't hang.
-            drop(child.stdin.take());
-        }
+        // Drop stdin — prompt is passed via -p args, not stdin.
+        drop(child.stdin.take());
 
         let managed = ManagedProcess {
             task_id: task_id.to_string(),
