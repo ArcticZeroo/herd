@@ -17,6 +17,7 @@ pub struct TaskRow {
     pub updated_at: String,
     pub agent_session_id: Option<String>,
     pub agent_type: Option<String>,
+    pub status_message: Option<String>,
 }
 
 impl Database {
@@ -42,7 +43,7 @@ impl Database {
 
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type, status_message \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -71,7 +72,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type, status_message \
                  FROM tasks WHERE id = ?1",
             )
             .map_err(|e| {
@@ -99,7 +100,7 @@ impl Database {
         let conn = self.conn()?;
 
         let mut sql = String::from(
-            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type FROM tasks WHERE archived = 0",
+            "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type, status_message FROM tasks WHERE archived = 0",
         );
         let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
 
@@ -184,12 +185,29 @@ impl Database {
         Ok(affected > 0)
     }
 
+    /// Set or clear the status message for a task (persisted diagnostic info).
+    pub fn set_task_status_message(&self, id: &str, message: Option<&str>) -> Result<bool, HerdError> {
+        let conn = self.conn()?;
+        let affected = conn
+            .execute(
+                "UPDATE tasks SET status_message = ?1 WHERE id = ?2",
+                params![message, id],
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("set_task_status_message: {e}"),
+                })
+            })?;
+
+        Ok(affected > 0)
+    }
+
     /// Full-text search on tasks using FTS5.
     pub fn search_tasks(&self, query: &str, limit: i64) -> Result<Vec<TaskRow>, HerdError> {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at, t.agent_session_id, t.agent_type \
+                "SELECT t.id, t.project_id, t.title, t.description, t.status, t.branch, t.worktree_path, t.created_at, t.updated_at, t.agent_session_id, t.agent_type, t.status_message \
                  FROM tasks_fts fts \
                  JOIN tasks t ON t.rowid = fts.rowid \
                  WHERE tasks_fts MATCH ?1 \
@@ -258,7 +276,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type, status_message \
                  FROM tasks WHERE archived = 1 ORDER BY updated_at DESC LIMIT ?1",
             )
             .map_err(|e| {
@@ -339,7 +357,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type \
+                "SELECT id, project_id, title, description, status, branch, worktree_path, created_at, updated_at, agent_session_id, agent_type, status_message \
                  FROM tasks WHERE status IN ('active', 'paused') AND archived = 0 ORDER BY updated_at DESC",
             )
             .map_err(|e| {
@@ -378,6 +396,7 @@ impl Database {
             updated_at: row.get(8)?,
             agent_session_id: row.get(9)?,
             agent_type: row.get(10)?,
+            status_message: row.get(11)?,
         })
     }
 }

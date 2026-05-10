@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS tasks (
                      CHECK (status IN ('pending', 'active', 'paused', 'done', 'failed')),
     branch       TEXT,
     worktree_path TEXT,
+    status_message TEXT,
     created_at   TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -193,6 +194,10 @@ fn run_migrations(conn: &Connection) -> Result<(), HerdError> {
         migrate_v5(conn)?;
     }
 
+    if current_version < 6 {
+        migrate_v6(conn)?;
+    }
+
     Ok(())
 }
 
@@ -295,6 +300,35 @@ fn migrate_v5(conn: &Connection) -> Result<(), HerdError> {
     .map_err(|e| {
         HerdError::Database(DatabaseError::MigrationFailed {
             reason: format!("v5 version insert failed: {e}"),
+        })
+    })?;
+
+    Ok(())
+}
+
+/// Migration v6: add status_message column to tasks for persisted diagnostics.
+fn migrate_v6(conn: &Connection) -> Result<(), HerdError> {
+    // Check if column already exists (e.g. fresh DB with it in CREATE TABLE)
+    let has_column: bool = conn
+        .prepare("SELECT status_message FROM tasks LIMIT 0")
+        .is_ok();
+
+    if !has_column {
+        conn.execute_batch("ALTER TABLE tasks ADD COLUMN status_message TEXT;")
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::MigrationFailed {
+                    reason: format!("v6 migration failed: {e}"),
+                })
+            })?;
+    }
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version) VALUES (?1)",
+        [6],
+    )
+    .map_err(|e| {
+        HerdError::Database(DatabaseError::MigrationFailed {
+            reason: format!("v6 version insert failed: {e}"),
         })
     })?;
 

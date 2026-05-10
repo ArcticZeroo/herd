@@ -39,6 +39,7 @@ impl TaskServiceImpl {
                 status_message = "Project not found in database".to_string();
                 tracing::warn!(task_id = %task_id, "cannot launch: project not found");
                 self.state.db.update_task_status(task_id, "active").ok();
+                self.persist_status_message(task_id, &status_message);
                 let row = self.get_task_or_not_found(task_id)?;
                 return Ok((row, status_message));
             }
@@ -46,9 +47,13 @@ impl TaskServiceImpl {
         let resolved = match self.state.config.resolve_project(&project_row.name) {
             Some(r) => r,
             None => {
-                status_message = format!("No agent config found for project '{}'", project_row.name);
+                status_message = format!(
+                    "No agent config found for project '{}'. Add a [[projects]] entry with name = \"{}\" to your herd config.",
+                    project_row.name, project_row.name
+                );
                 tracing::warn!(task_id = %task_id, project = %project_row.name, "cannot launch: no config");
                 self.state.db.update_task_status(task_id, "active").ok();
+                self.persist_status_message(task_id, &status_message);
                 let row = self.get_task_or_not_found(task_id)?;
                 return Ok((row, status_message));
             }
@@ -61,9 +66,10 @@ impl TaskServiceImpl {
             match self.provision_worktree(&row, &project_row, &resolved).await {
                 Ok(path) => path,
                 Err(msg) => {
-                    status_message = msg;
+                    status_message = format!("Worktree provisioning failed: {msg}");
                     tracing::warn!(task_id = %task_id, reason = %status_message, "worktree provisioning failed");
                     self.state.db.update_task_status(task_id, "active").ok();
+                    self.persist_status_message(task_id, &status_message);
                     let row = self.get_task_or_not_found(task_id)?;
                     return Ok((row, status_message));
                 }
@@ -92,12 +98,18 @@ impl TaskServiceImpl {
             {
                 Ok(mp) => {
                     tracing::info!(task_id = %task_id, pid = mp.pid, "agent spawned");
+                    // Clear any previous failure message on success
+                    self.persist_status_message(task_id, "");
                 }
                 Err(e) => {
                     status_message = format!("Agent spawn failed: {e}");
                     tracing::warn!(task_id = %task_id, error = %e, "failed to spawn agent");
+                    self.persist_status_message(task_id, &status_message);
                 }
             }
+        } else {
+            // Agent already running — clear any stale message
+            self.persist_status_message(task_id, "");
         }
 
         let row = self.get_task_or_not_found(task_id)?;
@@ -345,19 +357,31 @@ impl TaskServiceImpl {
                 client_attached: false,
             });
 
-        // Use explicit message if given, otherwise compute one
+        // Priority: explicit message (from launch_task) > persisted DB message > computed fallback
         let status_message = if !explicit_message.is_empty() {
             explicit_message
-        } else if row.status == "active" && !has_agent {
-            if row.worktree_path.is_none() {
-                "No worktree path set — worktree provisioning needed".to_string()
+        } else if let Some(ref db_msg) = row.status_message {
+            if !db_msg.is_empty() {
+                db_msg.clone()
+            } else if row.status == "active" && !has_agent {
+                "Agent not running — try resuming the task".to_string()
             } else {
-                "Agent not running".to_string()
+                String::new()
             }
+        } else if row.status == "active" && !has_agent {
+            "Agent not running — try resuming the task".to_string()
         } else {
             String::new()
         };
 
         super::convert::task_row_to_proto_with_message(row, agent, status_message)
+    }
+
+    /// Persist a status message to the DB so it survives dashboard refreshes.
+    fn persist_status_message(&self, task_id: &str, message: &str) {
+        let msg = if message.is_empty() { None } else { Some(message) };
+        if let Err(e) = self.state.db.set_task_status_message(task_id, msg) {
+            tracing::warn!(task_id = %task_id, error = %e, "failed to persist status_message");
+        }
     }
 }

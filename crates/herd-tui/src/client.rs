@@ -174,35 +174,38 @@ impl DaemonClient {
         Ok(proto_task_to_core(resp.into_inner()))
     }
 
-    pub async fn set_task_status(&self, id: TaskId, status: TaskStatus) -> Result<()> {
+    pub async fn set_task_status(&self, id: TaskId, status: TaskStatus) -> Result<Task> {
         let mut client = self
             .task_client
             .clone()
             .ok_or_else(|| anyhow::anyhow!("not connected"))?;
 
         let id_str = id.to_string();
-        match status {
+        let proto_task = match status {
             TaskStatus::Active => {
                 client
                     .start_task(herd_proto::StartTaskRequest { id: id_str })
-                    .await?;
+                    .await?
+                    .into_inner()
             }
             TaskStatus::Paused => {
                 client
                     .pause_task(herd_proto::PauseTaskRequest { id: id_str })
-                    .await?;
+                    .await?
+                    .into_inner()
             }
             TaskStatus::Done => {
                 client
                     .complete_task(herd_proto::CompleteTaskRequest { id: id_str })
-                    .await?;
+                    .await?
+                    .into_inner()
             }
             _ => {
                 anyhow::bail!("unsupported status transition to {:?}", status);
             }
-        }
+        };
 
-        Ok(())
+        Ok(proto_task_to_core(proto_task))
     }
 
     pub async fn delete_task(&self, id: TaskId) -> Result<()> {

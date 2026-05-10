@@ -35,10 +35,19 @@ pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStat
     let client = state.client.clone();
     let tx = state.action_tx.clone();
     tokio::spawn(async move {
-        if let Err(e) = client.set_task_status(id, status).await {
-            send_or_warn(&tx, Action::ShowError(format!("Status update failed: {e}")));
-        } else {
-            send_or_warn(&tx, Action::LoadDashboard);
+        match client.set_task_status(id, status).await {
+            Ok(task) => {
+                // Surface status_message warnings (e.g. agent spawn failures)
+                if let Some(ref msg) = task.status_message {
+                    if !msg.is_empty() {
+                        send_or_warn(&tx, Action::ShowError(format!("⚠ {msg}")));
+                    }
+                }
+                send_or_warn(&tx, Action::LoadDashboard);
+            }
+            Err(e) => {
+                send_or_warn(&tx, Action::ShowError(format!("Status update failed: {e}")));
+            }
         }
     });
 }

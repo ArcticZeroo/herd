@@ -445,11 +445,20 @@ impl DashboardView {
         }
         use crate::tui::keybindings::keys as K;
         let flat = flatten_dashboard_items(state);
-        let is_session = matches!(
-            flat.get(state.dashboard.selected_index),
-            Some(DashboardItem::UnmanagedSession(_))
-        );
+        let selected = flat.get(state.dashboard.selected_index);
+        let is_session = matches!(selected, Some(DashboardItem::UnmanagedSession(_)));
         let enter_label = if is_session { " adopt  " } else { " attach  " };
+
+        // Dynamic pause/resume label based on selected task's state
+        let pause_resume_label = match selected {
+            Some(DashboardItem::Task(task_id)) => {
+                match state.tasks.iter().find(|t| t.id == *task_id).map(|t| &t.status) {
+                    Some(TaskStatus::Paused) => " resume  ",
+                    _ => " pause  ",
+                }
+            }
+            _ => " pause  ",
+        };
 
         let hints = Line::from(vec![
             Span::styled(format!(" [{}]", K::NEW_TASK), ratatui::style::Style::default().fg(theme.accent)),
@@ -457,7 +466,7 @@ impl DashboardView {
             Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(enter_label, theme.dimmed()),
             Span::styled(format!("[{}]", K::PAUSE_RESUME), ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" pause  ", theme.dimmed()),
+            Span::styled(pause_resume_label, theme.dimmed()),
             Span::styled(format!("[{}]", K::MARK_DONE), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" done  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::DELETE_TASK), ratatui::style::Style::default().fg(theme.accent)),
