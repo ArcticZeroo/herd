@@ -166,7 +166,10 @@ impl DashboardView {
 
     fn render_task_list(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
         let groups = state.tasks_by_project();
+        let selected = state.dashboard.selected_index;
         let mut items: Vec<ListItem> = Vec::new();
+        // Tracks which selectable item we're on (skipping headers)
+        let mut selectable_idx: usize = 0;
 
         for (project, tasks) in &groups {
             items.push(ListItem::new(Line::from(vec![
@@ -183,6 +186,9 @@ impl DashboardView {
             ])));
 
             for task in tasks {
+                let is_selected = selectable_idx == selected;
+                selectable_idx += 1;
+
                 let status_icon = match task.status {
                     TaskStatus::Active => "●",
                     TaskStatus::Paused => "○",
@@ -200,26 +206,29 @@ impl DashboardView {
                     }
                 };
 
+                let pointer = if is_selected { "▸ " } else { "  " };
+                let row_style = if is_selected { theme.selected() } else { theme.base() };
+
                 items.push(ListItem::new(Line::from(vec![
-                    Span::raw("    "),
+                    Span::styled(format!("  {pointer}"), row_style),
                     Span::styled(
                         format!("{status_icon} "),
-                        theme.task_status_style(&task.status),
+                        if is_selected { row_style } else { theme.task_status_style(&task.status) },
                     ),
                     Span::styled(
                         &task.name,
-                        ratatui::style::Style::default().fg(theme.fg),
+                        row_style.fg(theme.fg),
                     ),
                     Span::styled(
                         format!("  {:?}", task.status).to_lowercase(),
-                        theme.task_status_style(&task.status),
+                        if is_selected { row_style } else { theme.task_status_style(&task.status) },
                     ),
                     Span::styled(
                         format!("  {}", agent_label),
-                        theme.agent_status_style(&task.agent_status),
+                        if is_selected { row_style } else { theme.agent_status_style(&task.agent_status) },
                     ),
-                    Span::styled(format!("  {}", task.time_since_activity()), theme.dimmed()),
-                ])));
+                    Span::styled(format!("  {}", task.time_since_activity()), row_style.fg(theme.fg_dim)),
+                ])).style(row_style));
             }
         }
 
@@ -230,11 +239,11 @@ impl DashboardView {
             )));
         }
 
-        // Unmanaged Copilot sessions section
+        // Discovered Copilot sessions section
         if !state.unmanaged_sessions.is_empty() {
             items.push(ListItem::new(Line::from(vec![
                 Span::styled(
-                    format!("  ▸ Unmanaged Copilot Sessions "),
+                    "  ▸ Discovered Sessions ",
                     ratatui::style::Style::default()
                         .fg(theme.fg_dim)
                         .add_modifier(Modifier::BOLD),
@@ -246,6 +255,9 @@ impl DashboardView {
             ])));
 
             for session in &state.unmanaged_sessions {
+                let is_selected = selectable_idx == selected;
+                selectable_idx += 1;
+
                 let branch_label = session.branch.as_deref().unwrap_or("?");
                 let summary_text: String = session
                     .summary
@@ -256,22 +268,25 @@ impl DashboardView {
                     .collect();
                 let relative_time = format_relative_time(&session.updated_at);
 
+                let pointer = if is_selected { "▸ " } else { "  " };
+                let row_style = if is_selected { theme.selected() } else { theme.base() };
+
                 items.push(ListItem::new(Line::from(vec![
-                    Span::raw("    "),
+                    Span::styled(format!("  {pointer}"), row_style),
                     Span::styled(
                         "📋 ",
-                        ratatui::style::Style::default().fg(theme.fg_dim),
+                        if is_selected { row_style } else { ratatui::style::Style::default().fg(theme.fg_dim) },
                     ),
                     Span::styled(
                         branch_label,
-                        ratatui::style::Style::default().fg(theme.accent),
+                        if is_selected { row_style } else { ratatui::style::Style::default().fg(theme.accent) },
                     ),
                     Span::styled(
                         format!("  {summary_text}"),
-                        ratatui::style::Style::default().fg(theme.fg),
+                        row_style.fg(theme.fg),
                     ),
-                    Span::styled(format!("  {relative_time}"), theme.dimmed()),
-                ])));
+                    Span::styled(format!("  {relative_time}"), row_style.fg(theme.fg_dim)),
+                ])).style(row_style));
             }
         }
 
@@ -280,11 +295,7 @@ impl DashboardView {
             .title(" Tasks ")
             .border_style(theme.border_style(self.focus == DashboardFocus::TaskList));
 
-        let list = List::new(items)
-            .block(block)
-            .highlight_style(theme.selected());
-
-        frame.render_widget(list, area);
+        frame.render_widget(List::new(items).block(block), area);
     }
 
     fn render_detail_pane(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
