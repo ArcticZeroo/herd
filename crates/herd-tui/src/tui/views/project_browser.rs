@@ -371,11 +371,13 @@ impl ProjectBrowserView {
                     Ok(None) => {}
                 }
 
+                let action_remote_url = remote_url.clone();
+                let action_main_branch = main_branch.clone();
                 let project = ProjectConfig {
                     name: project_name.clone(),
                     remote_url,
                     main_branch,
-                    checkouts: vec![abs_path],
+                    checkouts: vec![abs_path.clone()],
                     setup_commands: vec![],
                     agent_command: None,
                     agent_type: None,
@@ -390,10 +392,12 @@ impl ProjectBrowserView {
 
                 match add_project_to_config(&config_path, &project) {
                     Ok(()) => {
-                        let _ = action_tx.send(Action::ShowNotification(
-                            format!("✓  Registered '{project_name}'"),
-                        ));
-                        let _ = action_tx.send(Action::LoadProjects);
+                        let _ = action_tx.send(Action::RegisterProject {
+                            name: project_name,
+                            path: abs_path.to_string_lossy().to_string(),
+                            remote_url: action_remote_url,
+                            main_branch: action_main_branch,
+                        });
                         self.picker = None;
                         self.mode = BrowserMode::Normal;
                         self.message = None;
@@ -418,10 +422,10 @@ impl ProjectBrowserView {
 
                 match add_checkout_to_config(&config_path, &project_name, &abs_path) {
                     Ok(()) => {
-                        let _ = action_tx.send(Action::ShowNotification(
-                            format!("✓  Added checkout to '{project_name}'"),
-                        ));
-                        let _ = action_tx.send(Action::LoadProjects);
+                        let _ = action_tx.send(Action::AddCheckoutToProject {
+                            project_name,
+                            path: abs_path.to_string_lossy().to_string(),
+                        });
                         self.picker = None;
                         self.mode = BrowserMode::Normal;
                         self.message = None;

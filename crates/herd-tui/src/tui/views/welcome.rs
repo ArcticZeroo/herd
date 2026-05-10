@@ -343,11 +343,13 @@ impl WelcomeView {
         }
 
         // Register
+        let action_remote_url = remote_url.clone();
+        let action_main_branch = main_branch.clone();
         let project = ProjectConfig {
             name: project_name.clone(),
             remote_url,
             main_branch,
-            checkouts: vec![abs_path],
+            checkouts: vec![abs_path.clone()],
             setup_commands: vec![],
             agent_command: None,
             agent_type: None,
@@ -366,7 +368,12 @@ impl WelcomeView {
                     format!("✓  Registered '{project_name}'! Loading..."),
                     false,
                 ));
-                let _ = action_tx.send(Action::LoadDashboard);
+                let _ = action_tx.send(Action::RegisterProject {
+                    name: project_name,
+                    path: abs_path.to_string_lossy().to_string(),
+                    remote_url: action_remote_url,
+                    main_branch: action_main_branch,
+                });
             }
             Err(e) => {
                 self.message = Some((format!("Failed: {e}"), true));
@@ -550,11 +557,12 @@ impl WelcomeView {
             Ok(None) => {}
         }
 
+        let action_main_branch = main_branch.clone();
         let project = ProjectConfig {
             name: repo_name.clone(),
             remote_url,
             main_branch,
-            checkouts: vec![clone_path],
+            checkouts: vec![clone_path.clone()],
             setup_commands: vec![],
             agent_command: None,
             agent_type: None,
@@ -573,7 +581,12 @@ impl WelcomeView {
                     format!("✓  Cloned and registered '{repo_name}'! Loading..."),
                     false,
                 ));
-                let _ = action_tx.send(Action::LoadDashboard);
+                let _ = action_tx.send(Action::RegisterProject {
+                    name: repo_name,
+                    path: clone_path.to_string_lossy().to_string(),
+                    remote_url: Some(url.to_string()),
+                    main_branch: action_main_branch,
+                });
             }
             Err(e) => {
                 self.message = Some((format!("Cloned but registration failed: {e}"), true));
@@ -581,4 +594,3 @@ impl WelcomeView {
         }
     }
 }
-

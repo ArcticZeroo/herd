@@ -34,6 +34,18 @@ pub enum Action {
     AttachToTask(TaskId),
     OpenAgentTerminal(TaskId),
 
+    // Project mutations
+    RegisterProject {
+        name: String,
+        path: String,
+        remote_url: Option<String>,
+        main_branch: Option<String>,
+    },
+    AddCheckoutToProject {
+        project_name: String,
+        path: String,
+    },
+
     // UI feedback
     ShowError(String),
     ShowNotification(String),
@@ -152,6 +164,58 @@ impl ActionHandler {
                         let _ = tx.send(Action::LoadDashboard);
                     }
                 });
+            }
+            Action::RegisterProject { name, path, remote_url: _, main_branch: _ } => {
+                let client = state.client.clone();
+                let tx = state.action_tx.clone();
+                let notif_name = name.clone();
+                tokio::spawn(async move {
+                    match client.register_project(name, path).await {
+                        Ok(_) => {
+                            let _ = tx.send(Action::LoadDashboard);
+                            let _ = tx.send(Action::ShowNotification(
+                                format!("✓ Registered '{notif_name}'"),
+                            ));
+                        }
+                        Err(e) => {
+                            // Config was already written; daemon sync failed
+                            let _ = tx.send(Action::ShowError(
+                                format!("Config saved but daemon sync failed: {e}"),
+                            ));
+                            // Still try to load — daemon might have it from config
+                            let _ = tx.send(Action::LoadDashboard);
+                        }
+                    }
+                });
+            }
+            Action::AddCheckoutToProject { project_name, path } => {
+                let client = state.client.clone();
+                let tx = state.action_tx.clone();
+                // Find the project ID from current state
+                let project_id = state.projects.iter()
+                    .find(|p| p.name == project_name)
+                    .map(|p| p.id);
+                if let Some(pid) = project_id {
+                    tokio::spawn(async move {
+                        match client.add_checkout(pid, path).await {
+                            Ok(_) => {
+                                let _ = tx.send(Action::LoadDashboard);
+                                let _ = tx.send(Action::ShowNotification(
+                                    format!("✓ Added checkout to '{project_name}'"),
+                                ));
+                            }
+                            Err(e) => {
+                                let _ = tx.send(Action::ShowError(
+                                    format!("Config saved but daemon sync failed: {e}"),
+                                ));
+                                let _ = tx.send(Action::LoadDashboard);
+                            }
+                        }
+                    });
+                } else {
+                    // Project not in daemon yet — just reload
+                    let _ = state.action_tx.send(Action::LoadDashboard);
+                }
             }
             Action::AttachToTask(task_id) => {
                 state.attached_task = Some(task_id);
