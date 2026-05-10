@@ -106,19 +106,23 @@ impl View for ProjectBrowserView {
 
         frame.render_widget(list, chunks[1]);
 
-        let hints = Line::from(vec![
-            Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("ew project  ", theme.dimmed()),
-            Span::styled("[t]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" new task  ", theme.dimmed()),
-            Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" expand  ", theme.dimmed()),
-            Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" help  ", theme.dimmed()),
-            Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" quit", theme.dimmed()),
-        ]);
-        frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        if let Some(ref notif) = state.notification {
+            crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
+        } else {
+            let hints = Line::from(vec![
+                Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled("ew project  ", theme.dimmed()),
+                Span::styled("[t]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" new task  ", theme.dimmed()),
+                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" expand  ", theme.dimmed()),
+                Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" help  ", theme.dimmed()),
+                Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" quit", theme.dimmed()),
+            ]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        }
     }
 
     fn handle_key(

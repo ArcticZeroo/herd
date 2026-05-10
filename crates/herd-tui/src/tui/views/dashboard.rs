@@ -45,7 +45,7 @@ impl View for DashboardView {
 
         self.render_task_list(frame, main_chunks[0], state, theme);
         self.render_detail_pane(frame, main_chunks[1], state, theme);
-        self.render_hint_bar(frame, chunks[2], theme);
+        self.render_hint_bar(frame, chunks[2], state, theme);
     }
 
     fn handle_key(
@@ -290,7 +290,11 @@ impl DashboardView {
         frame.render_widget(Paragraph::new(content).block(block), area);
     }
 
-    fn render_hint_bar(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
+    fn render_hint_bar(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
+        if let Some(ref notif) = state.notification {
+            crate::tui::widgets::NotificationBar::render(frame, area, notif, theme);
+            return;
+        }
         let hints = Line::from(vec![
             Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("ew  ", theme.dimmed()),

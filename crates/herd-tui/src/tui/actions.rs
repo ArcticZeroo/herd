@@ -182,6 +182,12 @@ impl ActionHandler {
             }
             Action::ShowNotification(msg) => {
                 state.notification = Some(super::state::Notification::info(msg));
+                // Auto-clear after 3 seconds
+                let tx = state.action_tx.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    let _ = tx.send(Action::ClearNotification);
+                });
             }
             Action::ClearNotification => {
                 state.notification = None;
