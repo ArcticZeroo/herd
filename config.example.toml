@@ -25,7 +25,7 @@ name           = "ms-dining"
 remote_url     = "git@github.com:user/ms-dining.git"
 # main_branch  = "main"  # inherits from defaults
 setup_commands = ["npm install"]
-checkouts      = [
+git_roots      = [
     'C:\src\ms-dining',
     'D:\fast\ms-dining',
 ]
@@ -39,7 +39,7 @@ admin_required  = true
 agent_command   = ["agency", "copilot"]
 setup_commands  = ["cargo build --release"]
 max_worktrees   = 4
-checkouts       = ['C:\src\hxcore']
+git_roots       = ['C:\src\hxcore']
 
 # Custom worktree commands (optional — omit to use plain git)
 # worktree_create_command = ["git", "worktree", "add", "--detach"]
@@ -56,4 +56,4 @@ name           = "herd"
 remote_url     = "git@github.com:user/herd.git"
 setup_commands = ["cargo build"]
 agent_command  = ["copilot"]
-checkouts      = ['I:\projects\herd']
+git_roots      = ['I:\projects\herd']

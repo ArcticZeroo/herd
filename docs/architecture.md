@@ -36,12 +36,15 @@ Pure data types and config parsing. No async runtime, no I/O.
 
 | Module | Contents |
 |---|---|
-| `config/schema.rs` | `HerdConfig`, `ProjectConfig`, `ResolvedProjectConfig`, `AgentTypeConfig` |
+| `config/schema.rs` | `HerdConfig`, `ProjectConfig`, `ResolvedProjectConfig`, `AgentTypeConfig`, `DefaultsConfig` |
 | `config/project_config.rs` | `.herd.toml` loading + merge with global config |
+| `config/mutation.rs` | TOML mutation helpers for programmatic config edits |
 | `error/` | `HerdError` hierarchy (see [Error Handling](#error-handling)) |
 | `model/task.rs` | `Task`, `TaskStatus` (`Pending/Active/Paused/Done/Failed`), `AgentStatus`, `TaskCreationMode` |
 | `model/worktree.rs` | `Worktree`, `WorktreeState` state machine (`Creating → SettingUp → Ready → Cleaning → Removed`) |
 | `model/project.rs` | `Project`, `ProjectId` |
+| `git_detect.rs` | Git repository/worktree/branch detection, main branch inference |
+| `copilot_sessions.rs` | Load Copilot sessions from `~/.copilot/session-store.db` |
 
 ### herd-daemon
 
@@ -61,7 +64,7 @@ The long-running process that owns agents, PTYs, worktrees, and the database.
 | `worktree/cleanup.rs` | `CleanupManager` — merge detection, cleanup scripts |
 | `worktree/merge_detector.rs` | Background periodic merge checking |
 | `db/mod.rs` | `Database` — r2d2 connection pool over SQLite (WAL mode) |
-| `db/schema.rs` | Migrations v1 → v2 → v3 |
+| `db/schema.rs` | Migrations v1 → v2 → v3 → v4 → v5 |
 | `db/project.rs`, `task.rs`, `worktree.rs`, `notes.rs` | CRUD operations per domain |
 | `grpc/server.rs` | `run_server` — binds 4 gRPC services to a TCP port |
 | `grpc/state.rs` | `AppState` — shared state container passed to all services |
@@ -84,7 +87,7 @@ subcommands provide direct terminal access.
 | `terminal.rs` | Windows Terminal integration (`wt.exe` split-pane invocation) |
 | `list.rs` | CLI `list` command |
 | `tui/` | `app.rs`, `event.rs`, `actions.rs`, `theme.rs`, `keybindings.rs` |
-| `tui/views/` | `dashboard`, `project_browser`, `task_search`, `task_wizard`, `agent_view`, `help` |
+| `tui/views/` | `dashboard`, `project_browser`, `task_search`, `task_wizard`, `session_adopt`, `agent_attach`, `log_viewer`, `help`, `welcome`, `loading` |
 
 ---
 
@@ -306,7 +309,7 @@ HerdError
 
 ### Migrations
 
-Schema is versioned: `v1 → v2 → v3`. Migrations run automatically on daemon
+Schema is versioned: `v1 → v2 → v3 → v4 → v5`. Migrations run automatically on daemon
 startup in `db/schema.rs`. Each migration is idempotent.
 
 ### FTS5
@@ -324,23 +327,30 @@ Defined in `proto/herd.proto`, served by `tonic`.
 - `ListProjects` — all registered projects
 - `GetProject` — single project by ID
 - `CreateProject` — register a new project root
+- `DeleteProject` — remove a project
+- `AddGitRoot` — add a git root directory to an existing project
 
 ### TaskService
 - `ListTasks` / `GetTask` — query tasks, optionally filtered by project
 - `CreateTask` — provision worktree + spawn agent
-- `UpdateTaskStatus` — transition task state
+- `StartTask` — activate a pending/paused task and spawn its agent
+- `PauseTask` — pause a running task and stop its agent
+- `CompleteTask` — mark a task as done
+- `DeleteTask` — stop agent (if running) and delete the task
 - `SearchTasks` — FTS5-powered full-text search
-- `ArchiveTask` — soft-delete
 
 ### AgentService
-- `StartAgent` / `StopAgent` / `RestartAgent` — lifecycle management
-- `GetAgentStatus` — current agent state
 - `AttachToAgent` — **bidirectional streaming**: first server message contains
   scrollback; subsequent messages relay stdin/stdout/resize events
+- `GetAgentStatus` — current agent state
+- `RestartAgent` — restart agent process
+- `StopAgent` — stop agent process
+- `WatchAgentStatus` — stream agent status changes
 
 ### DaemonService
-- `GetDaemonStatus` — uptime, active tasks, resource usage
+- `GetDaemonInfo` — uptime, active tasks, agent counts
 - `Shutdown` — graceful (`force: false`) or immediate (`force: true`)
+- `Ping` — health check
 
 ---
 

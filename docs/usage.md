@@ -56,47 +56,112 @@ The dashboard shows all tasks grouped by project.
 | Key              | Action                                |
 |------------------|---------------------------------------|
 | `j`/`k` or `↑`/`↓` | Navigate tasks                    |
-| `Enter`          | View task detail / foreground         |
-| `n`              | New task (opens wizard)               |
-| `/`              | Search tasks                          |
-| `p`              | Project browser                       |
-| `o`              | Open task in Windows Terminal          |
+| `Tab`            | Toggle focus between list and details |
+| `Enter`          | Attach to task / adopt unmanaged session |
+| `t`              | New task (opens wizard)               |
+| `p`              | Pause / resume task                   |
 | `d`              | Mark task done                        |
-| `q`              | Quit TUI (agents keep running!)       |
-| `?`              | Help                                  |
+| `x` / `Delete`   | Delete task                          |
+| `F5`             | Refresh dashboard                     |
+
+**Global keys (available in all views):**
+
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| `1`              | Switch to Dashboard                   |
+| `2`              | Switch to Project Browser             |
+| `←` / `→`       | Switch between Dashboard and Projects |
+| `/`              | Open Task Search                      |
+| `?`              | Open Help                             |
+| `l`              | Open Log Viewer                       |
+| `Esc`            | Close overlay / go back               |
+| `q` / `Ctrl+C`  | Quit TUI (agents keep running!)       |
 
 ### Task Search (overlay)
 
-Press `/` to open an fzf-style fuzzy search across all tasks — name,
+Press `/` to open an fzf-style search across all tasks — name,
 description, and branch. Powered by SQLite FTS5, it covers both active and
-archived tasks.
+archived tasks. Use filter tabs to narrow results.
 
-- `Enter` — select result
-- `Esc` — cancel
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| *type*           | Filter by query text                  |
+| `Backspace`      | Edit query                            |
+| `Tab`            | Cycle filter tabs: All → Mine → Discovered |
+| `↑` / `↓`       | Navigate results                      |
+| `Enter`          | Attach to selected task or adopt session |
+| `Esc`            | Close search                          |
+
+**Filter tabs:**
+- **All** — all managed tasks
+- **Mine** — tasks you created
+- **Discovered** — unmanaged Copilot sessions found on disk
 
 ### Task Wizard (multi-step)
 
-Press `n` to create a new task. The wizard walks through four steps:
+Press `t` to create a new task. The wizard walks through three steps:
 
-1. **Select project** — choose from your configured projects.
-2. **Choose mode:**
-   - *New branch from main* (default) — for new feature work.
-   - *Existing branch* — for code review or collaboration.
-   - *Specific commit* — for debugging or investigation.
+1. **Select project** — choose from your configured projects
+   (`j`/`k` or `↑`/`↓` to navigate, `Enter` to select).
+2. **Pick or create a branch** — type to filter existing branches or create a new one
+   (`j`/`k` or `↑`/`↓` to navigate, type to filter, `Enter` to select).
 3. **Optional initial prompt** — if provided, the agent starts working
-   immediately after creation.
-4. **Confirm** — the daemon creates a worktree and starts the agent.
+   immediately after creation. Press `Enter` to confirm.
+
+`Esc` cancels the wizard. `Shift+Tab` goes back to the previous step.
 
 ### Project Browser
 
-Press `p` for a tree view of Projects → Checkouts → Worktrees. Use it to see
-which checkouts have available capacity and to navigate to specific worktrees.
+Press `2` (or `→` from Dashboard) for a tree view of Projects → Git Roots →
+Worktrees. Use it to see which git roots have available capacity and to navigate
+to specific worktrees.
 
-### Agent View
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| `j`/`k` or `↑`/`↓` | Navigate tree                     |
+| `Enter`          | Expand / collapse project; lazy-detect worktrees |
+| `t`              | New task wizard                       |
+| `n`              | Register new project                  |
+| `a`              | Add git root to project               |
+| `F5`             | Refresh                               |
+
+### Agent Attach
 
 Select a task and press `Enter` to see a stripped-ANSI preview of recent agent
-output (from the scrollback buffer). Press `o` to open in native Windows
-Terminal for full interaction with the agent's TUI.
+output (from the scrollback buffer).
+
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| `o`              | Open in native Windows Terminal       |
+| `f`              | Toggle follow mode                    |
+| `j` / `↓`       | Scroll down                           |
+| `k` / `↑`       | Scroll up                             |
+| `g`              | Jump to top                           |
+| `Shift+G`        | Jump to bottom                        |
+
+### Log Viewer
+
+Press `l` to view action logs.
+
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| `j` / `↓`       | Scroll down                           |
+| `k` / `↑`       | Scroll up                             |
+| `PageDown` / `PageUp` | Page scroll                      |
+| `g`              | Jump to top                           |
+| `Shift+G`        | Jump to bottom                        |
+
+### Session Adopt
+
+When selecting a discovered (unmanaged) Copilot session from the Dashboard or
+Search, the Session Adopt overlay opens.
+
+| Key              | Action                                |
+|------------------|---------------------------------------|
+| `j`/`k` or `↑`/`↓` | Navigate sessions                 |
+| *type*           | Filter sessions                       |
+| `Enter`          | Adopt selected session                |
+| `Esc`            | Close                                 |
 
 ---
 
@@ -106,11 +171,10 @@ Terminal for full interaction with the agent's TUI.
 
 ```
 1. herd                          # launch TUI
-2. n                             # new task
+2. t                             # new task
 3. Select your project
-4. Choose "New branch from main"
+4. Pick or create a branch
 5. Type an initial prompt         # e.g. "Implement the login page"
-6. Confirm
 ```
 
 Herd creates a worktree and starts the agent. You can watch it work, or close
@@ -160,10 +224,9 @@ Mark a task as Done from the TUI (press `d`).
 ### Code review workflow
 
 ```
-1. n                             # new task
+1. t                             # new task
 2. Select project
-3. Choose "Existing branch"
-4. Enter the branch name          # e.g. feature/new-api
+3. Pick the existing branch       # e.g. feature/new-api
 ```
 
 Herd fetches the branch if needed, creates a worktree, and starts the agent.

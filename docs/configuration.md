@@ -45,7 +45,7 @@ main_branch = "main"
 
 [[projects]]
 name = "my-app"
-checkouts = ["~/src/my-app"]
+git_roots = ["~/src/my-app"]
 ```
 
 This tells herd:
@@ -101,10 +101,11 @@ Each `[[projects]]` entry registers a project with herd. Every field except `nam
 | `main_branch` | `String \| null` | inherits default | Overrides `defaults.main_branch` for this project. |
 | `setup_commands` | `String[] \| null` | inherits default | Overrides `defaults.setup_commands` for this project. |
 | `agent_command` | `String[] \| null` | inherits default | Overrides `defaults.agent_command` for this project. |
+| `agent_type` | `String \| null` | `null` | Name of a configured agent type (from `defaults.agent_types`) to use for this project. |
 | `working_dir` | `Path \| null` | inherits default | Subdirectory within the worktree where the agent should run. |
 | `admin_required` | `bool \| null` | inherits default | Whether elevated privileges are needed for this project's worktree operations. |
 | `max_worktrees` | `u32 \| null` | inherits default | Maximum concurrent worktrees for this project. |
-| `checkouts` | `Path[]` | `[]` | List of existing local checkout paths for this project. Herd uses these as the source repository for worktree operations. |
+| `git_roots` | `Path[]` | `[]` | List of existing local git root paths for this project. Herd uses these as the source repository for worktree operations. |
 | `clone_base_dir` | `Path \| null` | inherits default | Override the directory where this project is cloned. |
 | `worktree_create_command` | `String[] \| null` | `null` (use git) | Custom command to create worktrees instead of the built-in `git worktree add`. Receives branch and path arguments. |
 | `worktree_remove_command` | `String[] \| null` | `null` (use git) | Custom command to remove worktrees instead of the built-in `git worktree remove`. |
@@ -121,7 +122,7 @@ main_branch = "develop"
 setup_commands = ["cargo build"]
 agent_command = ["claude-code"]
 max_worktrees = 4
-checkouts = ["~/src/backend-api"]
+git_roots = ["~/src/backend-api"]
 cleanup_commands = ["docker compose down"]
 auto_cleanup = true
 ```
@@ -138,6 +139,7 @@ Agent types let you define named agent configurations that can be referenced acr
 | `command` | `String[]` | *(required)* | The command and arguments to launch this agent. |
 | `resume_args` | `String[] \| null` | `null` | Additional arguments appended to `command` when resuming an existing agent session rather than starting a new one. |
 | `env` | `Map<String, String> \| null` | `null` | Environment variables to set when launching this agent. |
+| `session_id_pattern` | `String \| null` | `null` | Regex with one capture group to extract session IDs from agent output. Built-in agents (copilot, claude) have baked-in patterns. |
 
 Agent types are defined inside `[defaults.agent_types]` as named sub-tables:
 
@@ -178,7 +180,7 @@ auto_cleanup = true
 cleanup_commands = ["make clean"]
 ```
 
-> **Note:** The `name`, `remote_url`, and `checkouts` fields are ignored in `.herd.toml` — they only make sense in the global config.
+> **Note:** The `name`, `remote_url`, and `git_roots` fields are ignored in `.herd.toml` — they only make sense in the global config.
 
 ### Merge behavior
 
@@ -250,7 +252,7 @@ If the default `git worktree add` / `git worktree remove` behavior doesn't fit y
 ```toml
 [[projects]]
 name = "legacy-app"
-checkouts = ["~/src/legacy-app"]
+git_roots = ["~/src/legacy-app"]
 worktree_create_command = ["./scripts/create-worktree.sh"]
 worktree_remove_command = ["./scripts/remove-worktree.sh"]
 ```
@@ -262,7 +264,7 @@ worktree_remove_command = ["./scripts/remove-worktree.sh"]
 ```toml
 [[projects]]
 name = "web-platform"
-checkouts = ["~/src/web-platform"]
+git_roots = ["~/src/web-platform"]
 cleanup_commands = [
   "docker compose down --remove-orphans",
   "rm -rf node_modules/.cache",
@@ -279,7 +281,7 @@ auto_cleanup = true
 
 [[projects]]
 name = "api-server"
-checkouts = ["~/src/api-server"]
+git_roots = ["~/src/api-server"]
 auto_cleanup = false   # disable for this project
 ```
 
@@ -293,7 +295,7 @@ max_worktrees = 10
 
 [[projects]]
 name = "small-tool"
-checkouts = ["~/src/small-tool"]
+git_roots = ["~/src/small-tool"]
 max_worktrees = 2   # tighter limit for this project
 ```
 
@@ -306,12 +308,12 @@ For monorepos where agents should operate in a specific subdirectory, use `worki
 ```toml
 [[projects]]
 name = "frontend"
-checkouts = ["~/src/monorepo"]
+git_roots = ["~/src/monorepo"]
 working_dir = "packages/frontend"
 
 [[projects]]
 name = "backend"
-checkouts = ["~/src/monorepo"]
+git_roots = ["~/src/monorepo"]
 working_dir = "packages/backend"
 agent_command = ["copilot"]
 ```
@@ -325,7 +327,7 @@ On Windows, git worktrees that use symlinks may require administrator privileges
 ```toml
 [[projects]]
 name = "windows-app"
-checkouts = ["C:\\src\\windows-app"]
+git_roots = ["C:\\src\\windows-app"]
 admin_required = true
 ```
 
@@ -343,7 +345,7 @@ main_branch = "main"
 
 [[projects]]
 name = "my-app"
-checkouts = ["~/src/my-app"]
+git_roots = ["~/src/my-app"]
 setup_commands = ["npm install"]
 auto_cleanup = true
 ```
@@ -373,14 +375,14 @@ env = { CLAUDE_MODEL = "claude-sonnet-4-20250514" }
 [[projects]]
 name = "web-frontend"
 remote_url = "git@github.com:acme/web-frontend.git"
-checkouts = ["~/src/web-frontend"]
+git_roots = ["~/src/web-frontend"]
 agent_command = ["copilot"]
 setup_commands = ["npm ci", "npm run build"]
 
 [[projects]]
 name = "ml-pipeline"
 remote_url = "git@github.com:acme/ml-pipeline.git"
-checkouts = ["~/src/ml-pipeline"]
+git_roots = ["~/src/ml-pipeline"]
 agent_command = ["claude-code"]
 setup_commands = ["pip install -e '.[dev]'"]
 max_worktrees = 3
@@ -401,7 +403,7 @@ setup_commands = ["./tools/bootstrap.sh"]
 
 [[projects]]
 name = "platform-ui"
-checkouts = ["~/work/platform"]
+git_roots = ["~/work/platform"]
 working_dir = "apps/ui"
 setup_commands = ["pnpm install --filter @platform/ui..."]
 cleanup_commands = ["pnpm run clean"]
@@ -411,7 +413,7 @@ max_worktrees = 6
 
 [[projects]]
 name = "platform-api"
-checkouts = ["~/work/platform"]
+git_roots = ["~/work/platform"]
 working_dir = "services/api"
 setup_commands = ["./gradlew :services:api:build"]
 cleanup_commands = ["docker compose -f services/api/docker-compose.yml down"]
@@ -419,7 +421,7 @@ max_worktrees = 4
 
 [[projects]]
 name = "platform-infra"
-checkouts = ["~/work/platform"]
+git_roots = ["~/work/platform"]
 working_dir = "infra"
 agent_command = ["claude-code"]
 setup_commands = ["terraform init"]
@@ -427,9 +429,9 @@ max_worktrees = 2
 admin_required = true
 ```
 
-### Multi-checkout setup
+### Multi-root setup
 
-A project with multiple local checkouts (e.g., separate directories for different tasks or machines synced via a shared filesystem):
+A project with multiple local git roots (e.g., separate directories for different tasks or machines synced via a shared filesystem):
 
 ```toml
 [defaults]
@@ -439,7 +441,7 @@ agent_command = ["copilot"]
 [[projects]]
 name = "shared-lib"
 remote_url = "git@github.com:acme/shared-lib.git"
-checkouts = [
+git_roots = [
   "~/src/shared-lib",
   "~/work/shared-lib-review",
   "/mnt/shared/shared-lib",
@@ -450,4 +452,4 @@ max_worktrees = 5
 clone_base_dir = "~/src"
 ```
 
-Herd can use any of the listed checkouts as the base repository for worktree operations. This is useful when you maintain separate clones for different workflows (e.g., one for active development, one for code review).
+Herd can use any of the listed git roots as the base repository for worktree operations. This is useful when you maintain separate clones for different workflows (e.g., one for active development, one for code review).

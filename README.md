@@ -37,14 +37,14 @@ herd
 
 ## Architecture
 
-4-crate Cargo workspace:
+4-crate Cargo workspace (`herd-core` has no runtime dependencies):
 
 | Crate | Role |
 |-------|------|
 | `herd-proto` | Protobuf/gRPC definitions (tonic + prost) |
-| `herd-core` | Shared types: config schemas, error hierarchy, data models (Task, Project, Worktree) |
+| `herd-core` | Shared types: config schemas, error hierarchy, data models (Task, Project, Worktree), git detection, Copilot session loading |
 | `herd-daemon` | Background daemon: process management, PTY ownership, SQLite persistence, gRPC server, git/worktree lifecycle, merge detection, auto-cleanup |
-| `herd-tui` | TUI binary: ratatui dashboard, gRPC client, `herd attach` raw PTY relay, Windows Terminal integration |
+| `herd-tui` | TUI binary (`herd`): ratatui dashboard, gRPC client, `herd attach` raw PTY relay, Windows Terminal integration |
 
 **Communication:** TUI ↔ Daemon is strictly via gRPC (tonic). `herd-tui` never imports `herd-daemon`.
 
@@ -78,18 +78,38 @@ herd list [--project X] [--active]  # List tasks
 
 | View | Description |
 |------|-------------|
-| **Dashboard** | Tasks grouped by project, status indicators, detail pane |
-| **Project Browser** | Tree view: projects → checkouts → worktrees |
-| **Task Search** | fzf-style fuzzy search overlay across all tasks (FTS5-powered) |
-| **Task Wizard** | Multi-step creation: project → mode → optional prompt → confirm |
-| **Agent View** | Scrollback preview with `[o]` to open in native terminal |
-| **Help** | Keybinding reference |
+| **Dashboard** | Tasks grouped by project, status indicators, detail pane (default view) |
+| **Project Browser** | Tree view: projects → git roots → worktrees |
+| **Task Search** | fzf-style search overlay with filter tabs (All / Mine / Discovered) |
+| **Task Wizard** | Multi-step creation: select project → pick/create branch → initial prompt |
+| **Session Adopt** | Adopt discovered Copilot sessions into managed tasks |
+| **Agent Attach** | Scrollback preview with `[o]` to open in native terminal |
+| **Log Viewer** | Action log viewer (`[l]` to open) |
+| **Welcome** | First-run project registration (register local dir or clone URL) |
+| **Help** | Keybinding reference (`[?]` to open) |
 
-## Task Creation Modes
+## Keybindings (Summary)
 
-1. **New branch** (default) — creates a fresh branch from main, adds a worktree
-2. **Existing branch** — checks out an existing local/remote branch (code review, collaboration)
-3. **Commit checkout** — detached HEAD at a specific commit
+| Key | Context | Action |
+|-----|---------|--------|
+| `1` | Global | Switch to Dashboard |
+| `2` | Global | Switch to Project Browser |
+| `←`/`→` | Global | Switch between Dashboard and Projects |
+| `/` | Global | Open Task Search |
+| `?` | Global | Open Help |
+| `l` | Global | Open Log Viewer |
+| `t` | Dashboard / Projects | New task wizard |
+| `Esc` | Global | Close overlay / go back |
+| `q` / `Ctrl+C` | Global | Quit TUI (agents keep running!) |
+| `j`/`k` or `↑`/`↓` | Dashboard | Navigate tasks |
+| `Tab` | Dashboard | Toggle focus between list and details |
+| `Enter` | Dashboard | Attach to task or adopt unmanaged session |
+| `p` | Dashboard | Pause / resume task |
+| `d` | Dashboard | Mark task done |
+| `x` / `Delete` | Dashboard | Delete task |
+| `F5` | Dashboard | Refresh |
+
+See [`docs/usage.md`](docs/usage.md) for full keybinding reference.
 
 ## Worktree Lifecycle
 
@@ -112,7 +132,7 @@ clone_base_dir = "~/src"
 [[projects]]
 name = "my-project"
 remote_url = "git@github.com:user/my-project.git"
-checkouts = ['C:\src\my-project']
+git_roots = ['C:\src\my-project']
 setup_commands = ["npm install"]
 
 [[projects]]
@@ -122,7 +142,7 @@ working_dir = "libs/core"
 admin_required = true
 agent_command = ["agency", "copilot"]
 max_worktrees = 4
-checkouts = ['C:\src\hxcore']
+git_roots = ['C:\src\hxcore']
 worktree_create_command = ["ox", "worktree", "add"]
 cleanup_commands = ["make clean"]
 auto_cleanup = true
