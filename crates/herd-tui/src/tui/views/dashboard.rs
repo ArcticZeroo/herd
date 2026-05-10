@@ -82,7 +82,7 @@ impl View for DashboardView {
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('n')) => {
+            (KeyModifiers::NONE, KeyCode::Char('t')) => {
                 let _ = action_tx.send(Action::PushView(super::ViewId::TaskWizard));
                 true
             }
@@ -306,8 +306,8 @@ impl DashboardView {
             return;
         }
         let hints = Line::from(vec![
-            Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("ew  ", theme.dimmed()),
+            Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" new task  ", theme.dimmed()),
             Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" attach  ", theme.dimmed()),
             Span::styled("[p]", ratatui::style::Style::default().fg(theme.accent)),

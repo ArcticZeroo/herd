@@ -125,9 +125,9 @@ impl View for ProjectBrowserView {
             frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
         } else {
             let hints = Line::from(vec![
-                Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new task  ", theme.dimmed()),
-                Span::styled("[N]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new project  ", theme.dimmed()),
                 Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" add git root  ", theme.dimmed()),
@@ -196,11 +196,11 @@ impl View for ProjectBrowserView {
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('n')) => {
+            (KeyModifiers::NONE, KeyCode::Char('t')) => {
                 let _ = action_tx.send(Action::PushView(super::ViewId::TaskWizard));
                 true
             }
-            (KeyModifiers::SHIFT, KeyCode::Char('N')) => {
+            (KeyModifiers::NONE, KeyCode::Char('n')) => {
                 self.mode = BrowserMode::AddProject;
                 self.picker = Some(DirPicker::new(""));
                 self.message = None;
