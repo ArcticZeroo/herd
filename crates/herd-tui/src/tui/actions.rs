@@ -99,6 +99,11 @@ impl ActionHandler {
                 state.projects = projects;
                 state.tasks = tasks;
                 state.loading = false;
+                if state.projects.is_empty() {
+                    view_stack.switch_to(ViewId::Welcome);
+                    let tx = state.action_tx.clone();
+                    view_stack.active_view_mut().on_enter(state, &tx);
+                }
             }
             Action::ProjectsLoaded(projects) => {
                 state.projects = projects;

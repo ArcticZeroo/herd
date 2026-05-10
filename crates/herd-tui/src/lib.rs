@@ -4,5 +4,6 @@ pub mod commands;
 pub mod doctor;
 pub mod init;
 pub mod list;
+pub mod register;
 pub mod terminal;
 pub mod tui;

@@ -4,6 +4,7 @@ pub mod commands;
 pub mod doctor;
 pub mod init;
 pub mod list;
+pub mod register;
 pub mod terminal;
 pub mod tui;
 
@@ -85,6 +86,13 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
+    /// Register a project from an existing checkout
+    Register {
+        /// Project name (auto-detected from git if omitted)
+        name: Option<String>,
+        /// Path to checkout (defaults to current directory)
+        path: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -145,6 +153,9 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Init { force }) => {
             init::run_init(force).await?;
+        }
+        Some(Commands::Register { name, path }) => {
+            register::run_register(name.as_deref(), path.as_deref()).await?;
         }
         None => {
             // Default: launch TUI dashboard
@@ -320,6 +331,42 @@ mod tests {
                 assert!(force);
             }
             _ => panic!("expected Init command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_register_no_args() {
+        let cli = Cli::parse_from(["herd", "register"]);
+        match cli.command {
+            Some(super::Commands::Register { name, path }) => {
+                assert!(name.is_none());
+                assert!(path.is_none());
+            }
+            _ => panic!("expected Register command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_register_name_only() {
+        let cli = Cli::parse_from(["herd", "register", "my-proj"]);
+        match cli.command {
+            Some(super::Commands::Register { name, path }) => {
+                assert_eq!(name.as_deref(), Some("my-proj"));
+                assert!(path.is_none());
+            }
+            _ => panic!("expected Register command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parsing_register_name_and_path() {
+        let cli = Cli::parse_from(["herd", "register", "my-proj", "./path"]);
+        match cli.command {
+            Some(super::Commands::Register { name, path }) => {
+                assert_eq!(name.as_deref(), Some("my-proj"));
+                assert_eq!(path.as_deref(), Some("./path"));
+            }
+            _ => panic!("expected Register command"),
         }
     }
 }

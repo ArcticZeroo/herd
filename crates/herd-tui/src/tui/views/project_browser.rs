@@ -145,6 +145,10 @@ impl View for ProjectBrowserView {
             let hints = Line::from(vec![
                 Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new task  ", theme.dimmed()),
+                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" new project  ", theme.dimmed()),
+                Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" add checkout  ", theme.dimmed()),
                 Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" expand  ", theme.dimmed()),
                 Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
@@ -184,6 +188,24 @@ impl View for ProjectBrowserView {
             }
             (KeyModifiers::NONE, KeyCode::Char('t')) => {
                 let _ = action_tx.send(Action::PushView(super::ViewId::TaskWizard));
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('n')) => {
+                let _ = action_tx.send(Action::ShowNotification(
+                    "Use 'herd register [name] [path]' to add a project".to_string(),
+                ));
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('a')) => {
+                if state.projects.is_empty() {
+                    let _ = action_tx.send(Action::ShowNotification(
+                        "No projects to add checkout to. Register a project first.".to_string(),
+                    ));
+                } else {
+                    let _ = action_tx.send(Action::ShowNotification(
+                        "Use 'herd register [path]' in the project directory to add a checkout".to_string(),
+                    ));
+                }
                 true
             }
             _ => false,
