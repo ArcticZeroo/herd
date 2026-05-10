@@ -60,6 +60,7 @@ mod tests {
             initial_prompt: None,
             agent_session_id: None,
             agent_type: None,
+            status_message: None,
             created_at: now,
             updated_at: now,
         }

@@ -55,7 +55,19 @@ pub fn proto_status_to_str(v: i32) -> &'static str {
 }
 
 /// Convert a `TaskRow` into a proto `Task`, optionally enriching with agent status.
-pub fn task_row_to_proto(row: TaskRow, agent: Option<herd_proto::AgentStatus>) -> herd_proto::Task {
+pub fn task_row_to_proto(
+    row: TaskRow,
+    agent: Option<herd_proto::AgentStatus>,
+) -> herd_proto::Task {
+    task_row_to_proto_with_message(row, agent, String::new())
+}
+
+/// Convert a `TaskRow` into a proto `Task` with a status message.
+pub fn task_row_to_proto_with_message(
+    row: TaskRow,
+    agent: Option<herd_proto::AgentStatus>,
+    status_message: String,
+) -> herd_proto::Task {
     herd_proto::Task {
         id: row.id,
         project_id: row.project_id,
@@ -67,6 +79,7 @@ pub fn task_row_to_proto(row: TaskRow, agent: Option<herd_proto::AgentStatus>) -
         created_at: parse_timestamp(&row.created_at),
         updated_at: parse_timestamp(&row.updated_at),
         agent,
+        status_message,
     }
 }
 

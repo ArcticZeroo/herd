@@ -322,6 +322,11 @@ fn proto_task_to_core(t: herd_proto::Task) -> Task {
         initial_prompt: None,
         agent_session_id: None,
         agent_type: None,
+        status_message: if t.status_message.is_empty() {
+            None
+        } else {
+            Some(t.status_message)
+        },
         created_at: proto_timestamp_to_datetime(t.created_at),
         updated_at: proto_timestamp_to_datetime(t.updated_at),
     }

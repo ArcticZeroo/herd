@@ -305,7 +305,7 @@ impl DashboardView {
         let content = match selected {
             Some(DashboardItem::Task(task_id)) => {
                 if let Some(task) = state.tasks.iter().find(|t| &t.id == task_id) {
-                    vec![
+                    let mut lines = vec![
                         Line::from(""),
                         Line::from(vec![
                             Span::styled("  Name:   ", theme.dimmed()),
@@ -345,16 +345,25 @@ impl DashboardView {
                                 ratatui::style::Style::default().fg(theme.fg),
                             ),
                         ]),
-                        Line::from(""),
-                        if let Some(desc) = &task.description {
-                            Line::from(vec![
-                                Span::styled("  ", theme.dimmed()),
-                                Span::styled(desc, ratatui::style::Style::default().fg(theme.fg_dim)),
-                            ])
-                        } else {
-                            Line::from("")
-                        },
-                    ]
+                    ];
+                    // Show status message (e.g. spawn failure reason) if present
+                    if let Some(ref msg) = task.status_message {
+                        lines.push(Line::from(""));
+                        lines.push(Line::from(vec![
+                            Span::styled("  ⚠ ", ratatui::style::Style::default().fg(theme.status_failed)),
+                            Span::styled(msg.as_str(), ratatui::style::Style::default().fg(theme.status_failed)),
+                        ]));
+                    }
+                    lines.push(Line::from(""));
+                    if let Some(desc) = &task.description {
+                        // Wrap description text — push each line separately
+                        let prefix = "  ";
+                        lines.push(Line::from(Span::styled(
+                            format!("{prefix}{desc}"),
+                            ratatui::style::Style::default().fg(theme.fg_dim),
+                        )));
+                    }
+                    lines
                 } else {
                     vec![Line::from(Span::styled("  No task selected", theme.dimmed()))]
                 }
@@ -426,7 +435,7 @@ impl DashboardView {
             .title(" Details ")
             .border_style(theme.border_style(self.focus == DashboardFocus::Details));
 
-        frame.render_widget(Paragraph::new(content).block(block), area);
+        frame.render_widget(Paragraph::new(content).block(block).wrap(ratatui::widgets::Wrap { trim: false }), area);
     }
 
     fn render_hint_bar(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {

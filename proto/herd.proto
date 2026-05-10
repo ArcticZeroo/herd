@@ -75,6 +75,8 @@ message Task {
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp updated_at = 9;
   optional AgentStatus agent = 10;
+  // Human-readable status detail (e.g. spawn failure reason)
+  string status_message = 11;
 }
 
 enum TaskStatus {

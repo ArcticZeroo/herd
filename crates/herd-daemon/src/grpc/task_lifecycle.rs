@@ -28,6 +28,7 @@ impl TaskServiceImpl {
             .map_err(map_db_err("update task status"))?;
 
         // Spawn agent if not already running
+        let mut status_message = String::new();
         if self.state.process_manager.get_status(id).is_none() {
             if let Some(ref wt_path) = row.worktree_path {
                 // Resolve project config to get agent command, working_dir, etc.
@@ -49,21 +50,39 @@ impl TaskServiceImpl {
                                 tracing::info!(task_id = %id, pid = mp.pid, "agent spawned for task");
                             }
                             Err(e) => {
+                                status_message = format!("Agent spawn failed: {e}");
                                 tracing::warn!(task_id = %id, error = %e, "failed to spawn agent");
-                                // Don't fail the RPC — task is active, agent just didn't start
                             }
                         }
                     } else {
+                        status_message = format!("No agent config found for project '{}'", project_row.name);
                         tracing::warn!(task_id = %id, project = %project_row.name, "no resolved config for project, cannot spawn agent");
                     }
+                } else {
+                    status_message = "Project not found in database".to_string();
                 }
             } else {
+                status_message = "No worktree path set — worktree provisioning needed".to_string();
                 tracing::warn!(task_id = %id, "task has no worktree_path, cannot spawn agent");
             }
         }
 
         let row = self.get_task_or_not_found(id)?;
-        Ok(Response::new(self.enrich_task(row)))
+        let processes = self.state.process_manager.list_processes();
+        let agent = processes
+            .iter()
+            .find(|(tid, _)| tid == &row.id)
+            .map(|(_, status)| herd_proto::AgentStatus {
+                agent_id: row.id.clone(),
+                task_id: row.id.clone(),
+                process_status: process_status_to_proto(*status),
+                pid: 0,
+                restart_count: 0,
+                started_at: None,
+                exit_code: None,
+                client_attached: false,
+            });
+        Ok(Response::new(super::convert::task_row_to_proto_with_message(row, agent, status_message)))
     }
 
     pub(crate) async fn handle_pause_task(
@@ -126,6 +145,7 @@ impl TaskServiceImpl {
     /// Uses a single `list_processes()` call to avoid a double lookup.
     pub(crate) fn enrich_task(&self, row: crate::db::TaskRow) -> herd_proto::Task {
         let processes = self.state.process_manager.list_processes();
+        let has_agent = processes.iter().any(|(tid, _)| tid == &row.id);
         let agent = processes
             .iter()
             .find(|(tid, _)| tid == &row.id)
@@ -139,6 +159,18 @@ impl TaskServiceImpl {
                 exit_code: None,
                 client_attached: false,
             });
-        super::convert::task_row_to_proto(row, agent)
+
+        // Compute status message for active tasks with no running agent
+        let status_message = if row.status == "active" && !has_agent {
+            if row.worktree_path.is_none() {
+                "No worktree path set — worktree provisioning needed".to_string()
+            } else {
+                "Agent not running".to_string()
+            }
+        } else {
+            String::new()
+        };
+
+        super::convert::task_row_to_proto_with_message(row, agent, status_message)
     }
 }
