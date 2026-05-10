@@ -12,6 +12,19 @@ pub struct ProjectRow {
     pub description: String,
     pub created_at: String,
     pub updated_at: String,
+    pub remote_url: String,
+    pub checkouts: Vec<String>,
+    pub main_branch: String,
+}
+
+/// Parse JSON array string into Vec<String>, defaulting to empty vec.
+fn parse_checkouts_json(s: &str) -> Vec<String> {
+    serde_json::from_str(s).unwrap_or_default()
+}
+
+/// Serialize Vec<String> to JSON array string.
+fn checkouts_to_json(checkouts: &[String]) -> String {
+    serde_json::to_string(checkouts).unwrap_or_else(|_| "[]".to_string())
 }
 
 impl Database {

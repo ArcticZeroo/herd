@@ -189,6 +189,10 @@ fn run_migrations(conn: &Connection) -> Result<(), HerdError> {
         migrate_v4(conn)?;
     }
 
+    if current_version < 5 {
+        migrate_v5(conn)?;
+    }
+
     Ok(())
 }
 
@@ -264,6 +268,33 @@ fn migrate_v4(conn: &Connection) -> Result<(), HerdError> {
     .map_err(|e| {
         HerdError::Database(DatabaseError::MigrationFailed {
             reason: format!("v4 version insert failed: {e}"),
+        })
+    })?;
+
+    Ok(())
+}
+
+/// Migration v5: add remote_url, checkouts, main_branch columns to projects.
+fn migrate_v5(conn: &Connection) -> Result<(), HerdError> {
+    const V5_SQL: &str = r#"
+        ALTER TABLE projects ADD COLUMN remote_url TEXT NOT NULL DEFAULT '';
+        ALTER TABLE projects ADD COLUMN checkouts TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE projects ADD COLUMN main_branch TEXT NOT NULL DEFAULT 'main';
+    "#;
+
+    conn.execute_batch(V5_SQL).map_err(|e| {
+        HerdError::Database(DatabaseError::MigrationFailed {
+            reason: format!("v5 migration failed: {e}"),
+        })
+    })?;
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version) VALUES (?1)",
+        [5],
+    )
+    .map_err(|e| {
+        HerdError::Database(DatabaseError::MigrationFailed {
+            reason: format!("v5 version insert failed: {e}"),
         })
     })?;
 
