@@ -12,10 +12,12 @@ pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
         match client.create_task(req).await {
             Ok(task) => {
                 let task_id = task.id;
-                // Start the task (transitions from pending → active, spawns agent)
-                if let Err(e) = client.set_task_status(task_id, TaskStatus::Active).await {
-                    tracing::warn!("Task created but failed to start: {e}");
-                    send_or_warn(&tx, Action::ShowError(format!("Task created but failed to start: {e}")));
+                // Daemon handles full lifecycle (provision worktree + spawn agent)
+                // so we just need to refresh and attach.
+                if let Some(ref msg) = task.status_message {
+                    if !msg.is_empty() {
+                        send_or_warn(&tx, Action::ShowError(format!("Task started with warning: {msg}")));
+                    }
                 }
                 send_or_warn(&tx, Action::LoadDashboard);
                 send_or_warn(&tx, Action::ShowNotification("Task created and started".into()));

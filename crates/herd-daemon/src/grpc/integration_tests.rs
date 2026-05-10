@@ -141,7 +141,7 @@ async fn test_full_task_lifecycle() {
         .unwrap()
         .into_inner();
 
-    // Create a task — starts as Pending.
+    // Create a task — daemon runs full lifecycle (no git roots in test, so Active with warning).
     let task = tasks
         .create_task(CreateTaskRequest {
             project_id: project.id.clone(),
@@ -156,10 +156,10 @@ async fn test_full_task_lifecycle() {
         .unwrap()
         .into_inner();
 
-    assert_eq!(task.status, herd_proto::TaskStatus::Pending as i32);
+    assert_eq!(task.status, herd_proto::TaskStatus::Active as i32);
     assert_eq!(task.title, "Implement feature X");
 
-    // List tasks — should contain exactly one with Pending status.
+    // List tasks — should contain exactly one with Active status.
     let list = tasks
         .list_tasks(ListTasksRequest {
             project_id: Some(project.id.clone()),
@@ -169,17 +169,7 @@ async fn test_full_task_lifecycle() {
         .unwrap()
         .into_inner();
     assert_eq!(list.tasks.len(), 1);
-    assert_eq!(list.tasks[0].status, herd_proto::TaskStatus::Pending as i32);
-
-    // Start → Active.
-    let active = tasks
-        .start_task(StartTaskRequest {
-            id: task.id.clone(),
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(active.status, herd_proto::TaskStatus::Active as i32);
+    assert_eq!(list.tasks[0].status, herd_proto::TaskStatus::Active as i32);
 
     // Complete → Done.
     let done = tasks

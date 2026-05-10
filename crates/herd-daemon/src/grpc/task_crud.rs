@@ -65,6 +65,7 @@ impl TaskServiceImpl {
             .create_task(&req.project_id, &req.title, &req.description, branch)
             .map_err(map_db_err("create task"))?;
 
+        // If caller already has a worktree path (e.g. adopt flow), store it
         if !req.worktree_path.is_empty() {
             self.state
                 .db
@@ -79,9 +80,9 @@ impl TaskServiceImpl {
                 .map_err(map_db_err("set agent session id"))?;
         }
 
-        // Re-fetch to get updated worktree_path
-        let row = self.get_task_or_not_found(&row.id)?;
-        Ok(Response::new(self.enrich_task(row)))
+        // Full lifecycle: provision worktree (if needed) → spawn agent
+        let (final_row, status_message) = self.launch_task(&row.id).await?;
+        Ok(Response::new(self.enrich_task_with_message(final_row, status_message)))
     }
 
     pub(crate) async fn handle_delete_task(

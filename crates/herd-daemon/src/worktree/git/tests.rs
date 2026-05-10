@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+use std::path::PathBuf;
 use tempfile::tempdir;
 
 /// Helper: init a git repo with one commit so worktrees can be created.

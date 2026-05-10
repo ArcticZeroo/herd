@@ -4,6 +4,5 @@ pub mod daemon;
 pub mod db;
 pub mod grpc;
 pub mod pid;
-pub mod project;
 pub mod pty;
 pub mod worktree;
