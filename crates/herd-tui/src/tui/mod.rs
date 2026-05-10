@@ -7,4 +7,7 @@ pub mod views;
 pub mod widgets;
 pub mod keybindings;
 
+#[cfg(test)]
+pub mod test_harness;
+
 pub use app::App;
