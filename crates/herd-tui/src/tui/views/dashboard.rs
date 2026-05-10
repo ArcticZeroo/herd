@@ -131,10 +131,6 @@ impl View for DashboardView {
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('r')) => {
-                let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
-                true
-            }
             (KeyModifiers::NONE, KeyCode::F(5)) => {
                 let _ = action_tx.send(Action::LoadDashboard);
                 true
@@ -450,8 +446,6 @@ impl DashboardView {
             Span::styled(" done  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::DELETE_TASK), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" delete  ", theme.dimmed()),
-            Span::styled(format!("[{}]", K::ADOPT_SESSION), ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" adopt  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::REFRESH), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" refresh  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::HELP), ratatui::style::Style::default().fg(theme.accent)),
@@ -477,7 +471,7 @@ fn flatten_dashboard_items(state: &AppState) -> Vec<DashboardItem> {
 }
 
 /// Format a timestamp string into a human-friendly relative time.
-fn format_session_relative_time(timestamp: &str) -> String {
+pub fn format_session_relative_time(timestamp: &str) -> String {
     let parsed = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%dT%H:%M:%S%.fZ")
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S"));
     match parsed {

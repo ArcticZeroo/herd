@@ -219,10 +219,6 @@ impl View for ProjectBrowserView {
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('r')) => {
-                let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
-                true
-            }
             (KeyModifiers::NONE, KeyCode::F(5)) => {
                 let _ = action_tx.send(Action::LoadDashboard);
                 true
