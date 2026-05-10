@@ -43,6 +43,8 @@ pub struct DirPicker {
     browser_entries: Vec<DirEntry>,
     browser_selected: usize,
     browser_path: PathBuf,
+    /// Whether we're showing the drive list (Windows)
+    browsing_drives: bool,
     /// Message to display (e.g., "no matches")
     pub message: Option<String>,
 }
@@ -69,6 +71,7 @@ impl DirPicker {
             browser_entries: Vec::new(),
             browser_selected: 0,
             browser_path: PathBuf::new(),
+            browsing_drives: false,
             message: None,
         }
     }
@@ -205,19 +208,35 @@ impl DirPicker {
                 PickerEvent::Consumed
             }
             KeyCode::Enter => {
+                if self.browsing_drives {
+                    // Selected a drive — navigate into it
+                    if let Some(entry) = self.browser_entries.get(self.browser_selected) {
+                        self.browser_path = entry.path.clone();
+                        self.browsing_drives = false;
+                        self.load_browser_entries();
+                    }
+                    return PickerEvent::Consumed;
+                }
                 if let Some(entry) = self.browser_entries.get(self.browser_selected) {
                     if entry.name == "." {
-                        // Select current directory
                         return PickerEvent::Selected(self.browser_path.clone());
                     } else if entry.name == ".." {
-                        // Go up
-                        if let Some(parent) = self.browser_path.parent() {
-                            self.browser_path = parent.to_path_buf();
+                        if self.browser_path.parent().is_some()
+                            && self.browser_path.parent() != Some(Path::new(""))
+                        {
+                            self.browser_path =
+                                self.browser_path.parent().unwrap().to_path_buf();
                             self.load_browser_entries();
+                        } else {
+                            self.browsing_drives = true;
+                            self.load_drive_entries();
                         }
                         return PickerEvent::Consumed;
+                    } else if entry.name.contains("Switch drive") {
+                        self.browsing_drives = true;
+                        self.load_drive_entries();
+                        return PickerEvent::Consumed;
                     } else {
-                        // Descend into directory
                         self.browser_path = entry.path.clone();
                         self.load_browser_entries();
                         return PickerEvent::Consumed;
@@ -226,10 +245,18 @@ impl DirPicker {
                 PickerEvent::Consumed
             }
             KeyCode::Backspace => {
-                // Go up one level
-                if let Some(parent) = self.browser_path.parent() {
-                    self.browser_path = parent.to_path_buf();
+                if self.browsing_drives {
+                    return PickerEvent::Consumed;
+                }
+                if self.browser_path.parent().is_some()
+                    && self.browser_path.parent() != Some(Path::new(""))
+                {
+                    self.browser_path =
+                        self.browser_path.parent().unwrap().to_path_buf();
                     self.load_browser_entries();
+                } else {
+                    self.browsing_drives = true;
+                    self.load_drive_entries();
                 }
                 PickerEvent::Consumed
             }
@@ -287,7 +314,19 @@ impl DirPicker {
     fn load_browser_entries(&mut self) {
         self.browser_entries.clear();
 
-        // Add "select current" entry
+        // "switch drive" shortcut at top — rare but immediately accessible
+        #[cfg(windows)]
+        {
+            self.browser_entries.push(DirEntry {
+                name: "⇐ Switch drive".to_string(),
+                path: PathBuf::new(),
+                is_dir: true,
+                expanded: false,
+                depth: 0,
+            });
+        }
+
+        // "select current" entry
         self.browser_entries.push(DirEntry {
             name: ".".to_string(),
             path: self.browser_path.clone(),
@@ -296,16 +335,15 @@ impl DirPicker {
             depth: 0,
         });
 
-        // Add "go up" entry
-        if let Some(parent) = self.browser_path.parent() {
-            self.browser_entries.push(DirEntry {
-                name: "..".to_string(),
-                path: parent.to_path_buf(),
-                is_dir: true,
-                expanded: false,
-                depth: 0,
-            });
-        }
+        // "go up" — at drive root this navigates to drive list
+        self.browser_entries.push(DirEntry {
+            name: "..".to_string(),
+            path: self.browser_path.parent().map(|p| p.to_path_buf())
+                .unwrap_or_default(),
+            is_dir: true,
+            expanded: false,
+            depth: 0,
+        });
 
         // List subdirectories
         if let Ok(entries) = std::fs::read_dir(&self.browser_path) {
@@ -323,6 +361,46 @@ impl DirPicker {
                 .collect();
             dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
             self.browser_entries.extend(dirs);
+        }
+
+        // Default selection to "." (skip "switch drive" entry on Windows)
+        #[cfg(windows)]
+        { self.browser_selected = 1; }
+        #[cfg(not(windows))]
+        { self.browser_selected = 0; }
+    }
+
+    /// List available drives (Windows). Falls back to just "/" on non-Windows.
+    fn load_drive_entries(&mut self) {
+        self.browser_entries.clear();
+
+        #[cfg(windows)]
+        {
+            // Check drives A-Z
+            for letter in b'A'..=b'Z' {
+                let drive = format!("{}:\\", letter as char);
+                let path = PathBuf::from(&drive);
+                if path.exists() {
+                    self.browser_entries.push(DirEntry {
+                        name: drive,
+                        path,
+                        is_dir: true,
+                        expanded: false,
+                        depth: 0,
+                    });
+                }
+            }
+        }
+
+        #[cfg(not(windows))]
+        {
+            self.browser_entries.push(DirEntry {
+                name: "/".to_string(),
+                path: PathBuf::from("/"),
+                is_dir: true,
+                expanded: false,
+                depth: 0,
+            });
         }
 
         self.browser_selected = 0;
@@ -380,7 +458,11 @@ impl DirPicker {
     }
 
     fn render_browser(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
-        let title = format!(" 📁 {} ", self.browser_path.display());
+        let title = if self.browsing_drives {
+            " 💽 Select a drive ".to_string()
+        } else {
+            format!(" 📁 {} ", self.browser_path.display())
+        };
         let block = Block::default()
             .title(title)
             .borders(Borders::ALL)
@@ -399,10 +481,16 @@ impl DirPicker {
             .enumerate()
             .map(|(i, entry)| {
                 let prefix = "  ".repeat(entry.depth);
-                let label = match entry.name.as_str() {
-                    "." => format!("{prefix}[.] (select this directory)"),
-                    ".." => format!("{prefix}[..] (go up)"),
-                    _ => format!("{prefix}📂 {}", entry.name),
+                let label = if self.browsing_drives {
+                    format!("{prefix}💽 {}", entry.name)
+                } else if entry.name.contains("Switch drive") {
+                    format!("{prefix}💽 {}", entry.name)
+                } else {
+                    match entry.name.as_str() {
+                        "." => format!("{prefix}[.] (select this directory)"),
+                        ".." => format!("{prefix}[..] (go up)"),
+                        _ => format!("{prefix}📂 {}", entry.name),
+                    }
                 };
 
                 let style = if i == self.browser_selected {
@@ -487,16 +575,16 @@ mod tests {
         picker.browser_path = temp.path().to_path_buf();
         picker.load_browser_entries();
 
-        // Should have: ".", "..", "dir_a", "dir_b" (file.txt excluded since it's not a dir)
-        assert!(picker.browser_entries.len() >= 4);
-        assert_eq!(picker.browser_entries[0].name, ".");
-        assert_eq!(picker.browser_entries[1].name, "..");
-
+        // On Windows: "⇐ Switch drive", ".", "..", "dir_a", "dir_b"
+        // On non-Windows: ".", "..", "dir_a", "dir_b"
+        // (file.txt excluded since it's not a dir)
         let names: Vec<&str> = picker
             .browser_entries
             .iter()
             .map(|e| e.name.as_str())
             .collect();
+        assert!(names.contains(&"."));
+        assert!(names.contains(&".."));
         assert!(names.contains(&"dir_a"));
         assert!(names.contains(&"dir_b"));
         // Files should NOT appear
