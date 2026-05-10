@@ -49,7 +49,6 @@ pub fn all_bindings() -> Vec<KeyBinding> {
         KeyBinding { keys: "j / ↓", description: "Move down", context: KeyContext::ProjectBrowser },
         KeyBinding { keys: "k / ↑", description: "Move up", context: KeyContext::ProjectBrowser },
         KeyBinding { keys: "Enter", description: "Expand / collapse", context: KeyContext::ProjectBrowser },
-        KeyBinding { keys: "n", description: "Register new project", context: KeyContext::ProjectBrowser },
         KeyBinding { keys: "t", description: "New task for project", context: KeyContext::ProjectBrowser },
         KeyBinding { keys: "Type", description: "Filter tasks", context: KeyContext::TaskSearch },
         KeyBinding { keys: "↑ / ↓", description: "Navigate results", context: KeyContext::TaskSearch },

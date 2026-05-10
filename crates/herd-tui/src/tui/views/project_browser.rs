@@ -88,31 +88,62 @@ impl View for ProjectBrowserView {
             }
         }
 
-        if items.is_empty() {
-            items.push(ListItem::new(Span::styled(
-                "  No projects registered. Press [n] to add one.",
-                theme.dimmed(),
-            )));
-        }
-
         let block = Block::default()
             .borders(Borders::ALL)
             .title(" Projects ")
             .border_style(theme.border_style(true));
 
-        let list = List::new(items)
-            .block(block)
-            .highlight_style(theme.selected());
-
-        frame.render_widget(list, chunks[1]);
+        if items.is_empty() {
+            let empty_lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  No projects registered.",
+                    ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  To add projects, edit your config file:",
+                    theme.dimmed(),
+                )),
+                Line::from(Span::styled(
+                    "    ~/.config/herd/config.toml",
+                    ratatui::style::Style::default().fg(theme.fg),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "  Run 'herd init' to create a starter config, then add:",
+                    theme.dimmed(),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "    [[projects]]",
+                    ratatui::style::Style::default().fg(theme.accent),
+                )),
+                Line::from(Span::styled(
+                    "    name = \"my-project\"",
+                    ratatui::style::Style::default().fg(theme.accent),
+                )),
+                Line::from(Span::styled(
+                    "    checkouts = [\"C:\\\\path\\\\to\\\\repo\"]",
+                    ratatui::style::Style::default().fg(theme.accent),
+                )),
+            ];
+            frame.render_widget(
+                Paragraph::new(empty_lines).block(block),
+                chunks[1],
+            );
+        } else {
+            let list = List::new(items)
+                .block(block)
+                .highlight_style(theme.selected());
+            frame.render_widget(list, chunks[1]);
+        }
 
         if let Some(ref notif) = state.notification {
             crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
         } else {
             let hints = Line::from(vec![
-                Span::styled(" [n]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled("ew project  ", theme.dimmed()),
-                Span::styled("[t]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new task  ", theme.dimmed()),
                 Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" expand  ", theme.dimmed()),
@@ -149,12 +180,6 @@ impl View for ProjectBrowserView {
                 let idx = state.project_browser.selected_project;
                 let expanded = state.project_browser.expanded.entry(idx).or_insert(false);
                 *expanded = !*expanded;
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Char('n')) => {
-                let _ = action_tx.send(Action::ShowNotification(
-                    "Add projects in ~/.config/herd/config.toml (run 'herd init' to create)".into(),
-                ));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('t')) => {
