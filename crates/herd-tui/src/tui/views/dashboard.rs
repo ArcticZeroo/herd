@@ -104,6 +104,12 @@ impl View for DashboardView {
                 }
                 true
             }
+            (KeyModifiers::NONE, KeyCode::Char('x') | KeyCode::Delete) => {
+                if let Some(task_id) = selected_task_id(state, &flat_tasks) {
+                    let _ = action_tx.send(Action::DeleteTask(task_id));
+                }
+                true
+            }
             (KeyModifiers::NONE, KeyCode::Char('r')) => {
                 let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
                 true
@@ -308,6 +314,8 @@ impl DashboardView {
             Span::styled("ause  ", theme.dimmed()),
             Span::styled("[d]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("one  ", theme.dimmed()),
+            Span::styled("[x]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" delete  ", theme.dimmed()),
             Span::styled("[r]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("esume  ", theme.dimmed()),
             Span::styled("[R]", ratatui::style::Style::default().fg(theme.accent)),

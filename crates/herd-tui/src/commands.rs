@@ -136,6 +136,25 @@ pub async fn run_stop(endpoint: &str, task_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// `herd delete <task_id>` — delete a task from CLI.
+pub async fn run_delete(endpoint: &str, task_id: &str) -> Result<()> {
+    let mut task_client = TaskServiceClient::connect(endpoint.to_string())
+        .await
+        .context("failed to connect to daemon")?;
+
+    task_client
+        .delete_task(Request::new(herd_proto::DeleteTaskRequest {
+            id: task_id.to_string(),
+            force: false,
+        }))
+        .await
+        .context("DeleteTask RPC failed")?;
+
+    println!("Deleted task {}", task_id);
+
+    Ok(())
+}
+
 /// `herd search <query>` — search tasks from CLI.
 pub async fn run_search(endpoint: &str, query: &str) -> Result<()> {
     let mut task_client = TaskServiceClient::connect(endpoint.to_string())

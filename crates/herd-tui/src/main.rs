@@ -81,6 +81,11 @@ enum Commands {
         /// Task ID to stop
         task_id: String,
     },
+    /// Delete a task
+    Delete {
+        /// Task ID to delete
+        task_id: String,
+    },
     /// Search tasks
     Search {
         /// Search query
@@ -152,6 +157,9 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Stop { task_id }) => {
             commands::run_stop(&cli.endpoint, &task_id).await?;
+        }
+        Some(Commands::Delete { task_id }) => {
+            commands::run_delete(&cli.endpoint, &task_id).await?;
         }
         Some(Commands::Search { query }) => {
             commands::run_search(&cli.endpoint, &query).await?;

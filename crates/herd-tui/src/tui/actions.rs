@@ -31,6 +31,7 @@ pub enum Action {
     // Task mutations
     CreateTask(CreateTaskRequest),
     SetTaskStatus(TaskId, TaskStatus),
+    DeleteTask(TaskId),
     AttachToTask(TaskId),
     OpenAgentTerminal(TaskId),
 
@@ -195,6 +196,18 @@ impl ActionHandler {
                         let _ = tx.send(Action::ShowError(format!("Status update failed: {e}")));
                     } else {
                         let _ = tx.send(Action::LoadDashboard);
+                    }
+                });
+            }
+            Action::DeleteTask(id) => {
+                let client = state.client.clone();
+                let tx = state.action_tx.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = client.delete_task(id).await {
+                        let _ = tx.send(Action::ShowError(format!("Delete failed: {e}")));
+                    } else {
+                        let _ = tx.send(Action::LoadDashboard);
+                        let _ = tx.send(Action::ShowNotification("Task deleted".into()));
                     }
                 });
             }

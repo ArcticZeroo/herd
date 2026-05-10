@@ -203,6 +203,22 @@ impl DaemonClient {
         Ok(())
     }
 
+    pub async fn delete_task(&self, id: TaskId) -> Result<()> {
+        let mut client = self
+            .task_client
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not connected"))?;
+
+        client
+            .delete_task(herd_proto::DeleteTaskRequest {
+                id: id.to_string(),
+                force: false,
+            })
+            .await?;
+
+        Ok(())
+    }
+
     pub async fn register_project(&self, name: String, path: String) -> Result<Project> {
         let mut client = self
             .project_client
