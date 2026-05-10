@@ -15,12 +15,22 @@ use crate::tui::theme::Theme;
 use super::View;
 
 #[derive(Debug)]
+enum MainBranchPrompt {
+    /// Asking user: continue on main or enter a new branch?
+    Choosing { session: CopilotSession, main_branch: String },
+    /// User chose to enter a new branch name.
+    EnteringBranch { session: CopilotSession, input: String },
+}
+
+#[derive(Debug)]
 pub struct SessionAdoptView {
     sessions: Vec<CopilotSession>,
     filtered: Vec<usize>,
     query: String,
     selected: usize,
     error: Option<String>,
+    /// When set, the user selected a session on the main branch and we're prompting.
+    main_branch_prompt: Option<MainBranchPrompt>,
 }
 
 impl Default for SessionAdoptView {
@@ -31,6 +41,7 @@ impl Default for SessionAdoptView {
             query: String::new(),
             selected: 0,
             error: None,
+            main_branch_prompt: None,
         }
     }
 }
@@ -99,6 +110,47 @@ impl SessionAdoptView {
         self.filtered
             .get(self.selected)
             .and_then(|&idx| self.sessions.get(idx))
+    }
+
+    /// Check whether the session's branch matches the main branch of its project.
+    fn is_on_main_branch(session: &CopilotSession, projects: &[herd_core::model::Project]) -> bool {
+        let session_branch = match session.branch.as_deref() {
+            Some(b) => b,
+            None => return false, // unknown branch — don't warn
+        };
+
+        // Common main-branch names as fallback if no project matches.
+        const COMMON_MAIN: &[&str] = &["main", "master"];
+
+        let matched_project = projects.iter().find(|p| {
+            if let Some(ref wd) = p.working_dir {
+                let wd_str = wd.to_string_lossy();
+                session.cwd.starts_with(wd_str.as_ref())
+            } else {
+                false
+            }
+        });
+
+        if let Some(project) = matched_project {
+            session_branch == project.main_branch
+        } else {
+            COMMON_MAIN.contains(&session_branch)
+        }
+    }
+
+    /// Dispatch the AdoptSession action, optionally overriding the branch.
+    fn dispatch_adopt(
+        action_tx: &mpsc::UnboundedSender<Action>,
+        session: CopilotSession,
+        branch_override: Option<String>,
+    ) {
+        let branch = branch_override.or(session.branch);
+        let _ = action_tx.send(Action::AdoptSession {
+            session_id: session.id,
+            cwd: session.cwd,
+            summary: session.summary,
+            branch,
+        });
     }
 }
 
@@ -203,26 +255,114 @@ impl View for SessionAdoptView {
             frame.render_widget(List::new(items).block(list_block), chunks[1]);
         }
 
-        // Hint bar
-        let hints = Line::from(vec![
-            Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" adopt  ", theme.dimmed()),
-            Span::styled("[↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" navigate  ", theme.dimmed()),
-            Span::styled("[type]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" filter  ", theme.dimmed()),
-            Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" back", theme.dimmed()),
-        ]);
-        frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        // Hint bar (changes when prompt is active)
+        if let Some(ref prompt) = self.main_branch_prompt {
+            match prompt {
+                MainBranchPrompt::Choosing { main_branch, .. } => {
+                    let hints = Line::from(vec![
+                        Span::styled(
+                            format!(" ⚠ Session is on [{main_branch}].  "),
+                            ratatui::style::Style::default().fg(theme.status_failed),
+                        ),
+                        Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" keep on main  ", theme.dimmed()),
+                        Span::styled("[b]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" enter branch name  ", theme.dimmed()),
+                        Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" cancel", theme.dimmed()),
+                    ]);
+                    frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+                }
+                MainBranchPrompt::EnteringBranch { input, .. } => {
+                    let hints = Line::from(vec![
+                        Span::styled(" Branch: ", theme.dimmed()),
+                        Span::styled(
+                            format!("{input}▏"),
+                            ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled("  [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" adopt  ", theme.dimmed()),
+                        Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" cancel", theme.dimmed()),
+                    ]);
+                    frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+                }
+            }
+        } else {
+            let hints = Line::from(vec![
+                Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" adopt  ", theme.dimmed()),
+                Span::styled("[↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" navigate  ", theme.dimmed()),
+                Span::styled("[type]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" filter  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back", theme.dimmed()),
+            ]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        }
     }
 
     fn handle_key(
         &mut self,
         key: KeyEvent,
-        _state: &mut AppState,
+        state: &mut AppState,
         action_tx: &mpsc::UnboundedSender<Action>,
     ) -> bool {
+        // If we're in the main-branch prompt, handle that first.
+        if let Some(ref mut prompt) = self.main_branch_prompt {
+            match prompt {
+                MainBranchPrompt::Choosing { session, .. } => {
+                    match (key.modifiers, key.code) {
+                        (KeyModifiers::NONE, KeyCode::Esc) => {
+                            self.main_branch_prompt = None;
+                        }
+                        (KeyModifiers::NONE, KeyCode::Enter) => {
+                            // Keep on main — adopt as-is.
+                            let session = session.clone();
+                            self.main_branch_prompt = None;
+                            Self::dispatch_adopt(action_tx, session, None);
+                        }
+                        (KeyModifiers::NONE, KeyCode::Char('b')) => {
+                            // Switch to branch-name input.
+                            let session = session.clone();
+                            self.main_branch_prompt = Some(MainBranchPrompt::EnteringBranch {
+                                session,
+                                input: String::new(),
+                            });
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
+                MainBranchPrompt::EnteringBranch { session, input } => {
+                    match (key.modifiers, key.code) {
+                        (KeyModifiers::NONE, KeyCode::Esc) => {
+                            self.main_branch_prompt = None;
+                        }
+                        (KeyModifiers::NONE, KeyCode::Enter) => {
+                            let branch_override = if input.trim().is_empty() {
+                                None
+                            } else {
+                                Some(input.trim().to_string())
+                            };
+                            let session = session.clone();
+                            self.main_branch_prompt = None;
+                            Self::dispatch_adopt(action_tx, session, branch_override);
+                        }
+                        (KeyModifiers::NONE, KeyCode::Backspace) => {
+                            input.pop();
+                        }
+                        (KeyModifiers::NONE, KeyCode::Char(c)) => {
+                            input.push(c);
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
+            }
+        }
+
         match (key.modifiers, key.code) {
             (KeyModifiers::NONE, KeyCode::Esc) => {
                 let _ = action_tx.send(Action::PopView);
@@ -254,12 +394,17 @@ impl View for SessionAdoptView {
             }
             (KeyModifiers::NONE, KeyCode::Enter) => {
                 if let Some(session) = self.selected_session().cloned() {
-                    let _ = action_tx.send(Action::AdoptSession {
-                        session_id: session.id,
-                        cwd: session.cwd,
-                        summary: session.summary,
-                        branch: session.branch,
-                    });
+                    // Check if this session is on the project's main branch.
+                    let is_main = Self::is_on_main_branch(&session, &state.projects);
+                    if is_main {
+                        let main_branch = session.branch.clone().unwrap_or_else(|| "main".into());
+                        self.main_branch_prompt = Some(MainBranchPrompt::Choosing {
+                            session,
+                            main_branch,
+                        });
+                    } else {
+                        Self::dispatch_adopt(action_tx, session, None);
+                    }
                 }
                 true
             }
@@ -286,6 +431,7 @@ impl View for SessionAdoptView {
         self.query.clear();
         self.selected = 0;
         self.error = None;
+        self.main_branch_prompt = None;
         self.load_sessions();
     }
 }
@@ -351,6 +497,7 @@ mod tests {
             query: String::new(),
             selected: 0,
             error: None,
+            main_branch_prompt: None,
         }
     }
 
@@ -466,7 +613,54 @@ mod tests {
             query: String::new(),
             selected: 0,
             error: None,
+            main_branch_prompt: None,
         };
         assert!(view.selected_session().is_none());
+    }
+
+    #[test]
+    fn test_is_on_main_branch_matches_project() {
+        use herd_core::model::Project;
+        let session = make_session("1", "/home/user/myproject", Some("main"), None);
+        let mut p = Project::new("myproject");
+        p.working_dir = Some(std::path::PathBuf::from("/home/user/myproject"));
+        assert!(SessionAdoptView::is_on_main_branch(&session, &[p]));
+    }
+
+    #[test]
+    fn test_is_on_main_branch_different_branch() {
+        use herd_core::model::Project;
+        let session = make_session("1", "/home/user/myproject", Some("feature-x"), None);
+        let mut p = Project::new("myproject");
+        p.working_dir = Some(std::path::PathBuf::from("/home/user/myproject"));
+        assert!(!SessionAdoptView::is_on_main_branch(&session, &[p]));
+    }
+
+    #[test]
+    fn test_is_on_main_branch_custom_main() {
+        use herd_core::model::Project;
+        let session = make_session("1", "/work/office", Some("official/hxcore"), None);
+        let mut p = Project::new("office");
+        p.main_branch = "official/hxcore".into();
+        p.working_dir = Some(std::path::PathBuf::from("/work/office"));
+        assert!(SessionAdoptView::is_on_main_branch(&session, &[p]));
+    }
+
+    #[test]
+    fn test_is_on_main_branch_fallback_no_project() {
+        let session = make_session("1", "/unknown/path", Some("main"), None);
+        assert!(SessionAdoptView::is_on_main_branch(&session, &[]));
+    }
+
+    #[test]
+    fn test_is_on_main_branch_fallback_master() {
+        let session = make_session("1", "/unknown/path", Some("master"), None);
+        assert!(SessionAdoptView::is_on_main_branch(&session, &[]));
+    }
+
+    #[test]
+    fn test_is_on_main_branch_no_branch() {
+        let session = make_session("1", "/a", None, None);
+        assert!(!SessionAdoptView::is_on_main_branch(&session, &[]));
     }
 }
