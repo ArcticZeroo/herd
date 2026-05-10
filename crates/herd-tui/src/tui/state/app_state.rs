@@ -28,6 +28,7 @@ pub struct AppState {
     pub task_search: TaskSearchState,
     pub task_wizard: TaskWizardState,
     pub log_viewer: LogState,
+    pub unmanaged_sessions: Vec<herd_core::copilot_sessions::CopilotSession>,
 }
 
 impl AppState {
@@ -50,6 +51,7 @@ impl AppState {
             task_search: TaskSearchState::default(),
             task_wizard: TaskWizardState::default(),
             log_viewer: LogState::new(),
+            unmanaged_sessions: Vec::new(),
         }
     }
 

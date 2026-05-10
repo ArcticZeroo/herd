@@ -13,6 +13,13 @@ use crate::tui::theme::Theme;
 
 use super::View;
 
+/// Unified item in the flattened dashboard list.
+#[derive(Debug, Clone)]
+enum DashboardItem {
+    Task(uuid::Uuid),
+    UnmanagedSession(usize), // index into state.unmanaged_sessions
+}
+
 #[derive(Debug, Default)]
 pub struct DashboardView {
     focus: DashboardFocus,
@@ -54,14 +61,14 @@ impl View for DashboardView {
         state: &mut AppState,
         action_tx: &mpsc::UnboundedSender<Action>,
     ) -> bool {
-        let flat_tasks = flatten_task_indices(state);
-        let task_count = flat_tasks.len();
+        let flat_items = flatten_dashboard_items(state);
+        let item_count = flat_items.len();
 
         match (key.modifiers, key.code) {
             (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down) => {
-                if task_count > 0 {
+                if item_count > 0 {
                     state.dashboard.selected_index =
-                        (state.dashboard.selected_index + 1).min(task_count - 1);
+                        (state.dashboard.selected_index + 1).min(item_count - 1);
                 }
                 true
             }
@@ -77,8 +84,22 @@ impl View for DashboardView {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Enter) => {
-                if let Some(task_id) = selected_task_id(state, &flat_tasks) {
-                    let _ = action_tx.send(Action::AttachToTask(task_id));
+                if let Some(item) = flat_items.get(state.dashboard.selected_index) {
+                    match item {
+                        DashboardItem::Task(task_id) => {
+                            let _ = action_tx.send(Action::AttachToTask(*task_id));
+                        }
+                        DashboardItem::UnmanagedSession(idx) => {
+                            if let Some(session) = state.unmanaged_sessions.get(*idx) {
+                                let _ = action_tx.send(Action::AdoptSession {
+                                    session_id: session.id.clone(),
+                                    cwd: session.cwd.clone(),
+                                    summary: session.summary.clone(),
+                                    branch: session.branch.clone(),
+                                });
+                            }
+                        }
+                    }
                 }
                 true
             }
@@ -87,26 +108,26 @@ impl View for DashboardView {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('p')) => {
-                if let Some(task_id) = selected_task_id(state, &flat_tasks) {
-                    let current = state.tasks.iter().find(|t| t.id == task_id);
+                if let Some(DashboardItem::Task(task_id)) = flat_items.get(state.dashboard.selected_index) {
+                    let current = state.tasks.iter().find(|t| t.id == *task_id);
                     let new_status = match current.map(|t| &t.status) {
                         Some(TaskStatus::Active) => TaskStatus::Paused,
                         Some(TaskStatus::Paused) => TaskStatus::Active,
                         _ => return true,
                     };
-                    let _ = action_tx.send(Action::SetTaskStatus(task_id, new_status));
+                    let _ = action_tx.send(Action::SetTaskStatus(*task_id, new_status));
                 }
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('d')) => {
-                if let Some(task_id) = selected_task_id(state, &flat_tasks) {
-                    let _ = action_tx.send(Action::SetTaskStatus(task_id, TaskStatus::Done));
+                if let Some(DashboardItem::Task(task_id)) = flat_items.get(state.dashboard.selected_index) {
+                    let _ = action_tx.send(Action::SetTaskStatus(*task_id, TaskStatus::Done));
                 }
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('x') | KeyCode::Delete) => {
-                if let Some(task_id) = selected_task_id(state, &flat_tasks) {
-                    let _ = action_tx.send(Action::DeleteTask(task_id));
+                if let Some(DashboardItem::Task(task_id)) = flat_items.get(state.dashboard.selected_index) {
+                    let _ = action_tx.send(Action::DeleteTask(*task_id));
                 }
                 true
             }
@@ -210,11 +231,56 @@ impl DashboardView {
             }
         }
 
-        if items.is_empty() {
+        if items.is_empty() && state.unmanaged_sessions.is_empty() {
             items.push(ListItem::new(Span::styled(
                 format!("  No tasks. Press [{}] to create one.", crate::tui::keybindings::keys::NEW_TASK),
                 theme.dimmed(),
             )));
+        }
+
+        // Unmanaged Copilot sessions section
+        if !state.unmanaged_sessions.is_empty() {
+            items.push(ListItem::new(Line::from(vec![
+                Span::styled(
+                    format!("  ▸ Unmanaged Copilot Sessions "),
+                    ratatui::style::Style::default()
+                        .fg(theme.fg_dim)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!("({})", state.unmanaged_sessions.len()),
+                    theme.dimmed(),
+                ),
+            ])));
+
+            for session in &state.unmanaged_sessions {
+                let branch_label = session.branch.as_deref().unwrap_or("?");
+                let summary_text: String = session
+                    .summary
+                    .as_deref()
+                    .unwrap_or("no summary")
+                    .chars()
+                    .take(35)
+                    .collect();
+                let relative_time = format_session_relative_time(&session.updated_at);
+
+                items.push(ListItem::new(Line::from(vec![
+                    Span::raw("    "),
+                    Span::styled(
+                        "📋 ",
+                        ratatui::style::Style::default().fg(theme.fg_dim),
+                    ),
+                    Span::styled(
+                        branch_label,
+                        ratatui::style::Style::default().fg(theme.accent),
+                    ),
+                    Span::styled(
+                        format!("  {summary_text}"),
+                        ratatui::style::Style::default().fg(theme.fg),
+                    ),
+                    Span::styled(format!("  {relative_time}"), theme.dimmed()),
+                ])));
+            }
         }
 
         let block = Block::default()
@@ -230,66 +296,126 @@ impl DashboardView {
     }
 
     fn render_detail_pane(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
-        let flat = flatten_task_indices(state);
+        let flat = flatten_dashboard_items(state);
         let selected = flat.get(state.dashboard.selected_index);
 
-        let content = if let Some(task_id) = selected {
-            if let Some(task) = state.tasks.iter().find(|t| &t.id == task_id) {
-                vec![
-                    Line::from(""),
-                    Line::from(vec![
-                        Span::styled("  Name:   ", theme.dimmed()),
-                        Span::styled(&task.name, ratatui::style::Style::default().fg(theme.fg)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Branch: ", theme.dimmed()),
-                        Span::styled(
-                            &task.branch,
-                            ratatui::style::Style::default().fg(theme.accent),
-                        ),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Status: ", theme.dimmed()),
-                        Span::styled(
-                            format!("{:?}", task.status).to_lowercase(),
-                            theme.task_status_style(&task.status),
-                        ),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Agent:  ", theme.dimmed()),
-                        Span::styled(
-                            match &task.agent_status {
-                                AgentStatus::Running => "running".to_string(),
-                                AgentStatus::Idle => "idle".to_string(),
-                                AgentStatus::NotStarted => "not started".to_string(),
-                                AgentStatus::Exited { code } =>
-                                    format!("exited ({})", code.map_or("?".into(), |c| c.to_string())),
-                            },
-                            theme.agent_status_style(&task.agent_status),
-                        ),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Active: ", theme.dimmed()),
-                        Span::styled(
-                            task.time_since_activity(),
-                            ratatui::style::Style::default().fg(theme.fg),
-                        ),
-                    ]),
-                    Line::from(""),
-                    if let Some(desc) = &task.description {
+        let content = match selected {
+            Some(DashboardItem::Task(task_id)) => {
+                if let Some(task) = state.tasks.iter().find(|t| &t.id == task_id) {
+                    vec![
+                        Line::from(""),
                         Line::from(vec![
+                            Span::styled("  Name:   ", theme.dimmed()),
+                            Span::styled(&task.name, ratatui::style::Style::default().fg(theme.fg)),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Branch: ", theme.dimmed()),
+                            Span::styled(
+                                &task.branch,
+                                ratatui::style::Style::default().fg(theme.accent),
+                            ),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Status: ", theme.dimmed()),
+                            Span::styled(
+                                format!("{:?}", task.status).to_lowercase(),
+                                theme.task_status_style(&task.status),
+                            ),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Agent:  ", theme.dimmed()),
+                            Span::styled(
+                                match &task.agent_status {
+                                    AgentStatus::Running => "running".to_string(),
+                                    AgentStatus::Idle => "idle".to_string(),
+                                    AgentStatus::NotStarted => "not started".to_string(),
+                                    AgentStatus::Exited { code } =>
+                                        format!("exited ({})", code.map_or("?".into(), |c| c.to_string())),
+                                },
+                                theme.agent_status_style(&task.agent_status),
+                            ),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Active: ", theme.dimmed()),
+                            Span::styled(
+                                task.time_since_activity(),
+                                ratatui::style::Style::default().fg(theme.fg),
+                            ),
+                        ]),
+                        Line::from(""),
+                        if let Some(desc) = &task.description {
+                            Line::from(vec![
+                                Span::styled("  ", theme.dimmed()),
+                                Span::styled(desc, ratatui::style::Style::default().fg(theme.fg_dim)),
+                            ])
+                        } else {
+                            Line::from("")
+                        },
+                    ]
+                } else {
+                    vec![Line::from(Span::styled("  No task selected", theme.dimmed()))]
+                }
+            }
+            Some(DashboardItem::UnmanagedSession(idx)) => {
+                if let Some(session) = state.unmanaged_sessions.get(*idx) {
+                    let mut lines = vec![
+                        Line::from(""),
+                        Line::from(vec![
+                            Span::styled("  📋 Unmanaged Copilot Session", ratatui::style::Style::default()
+                                .fg(theme.fg_dim)
+                                .add_modifier(Modifier::BOLD)),
+                        ]),
+                        Line::from(""),
+                        Line::from(vec![
+                            Span::styled("  ID:     ", theme.dimmed()),
+                            Span::styled(&session.id[..8.min(session.id.len())], ratatui::style::Style::default().fg(theme.fg)),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Branch: ", theme.dimmed()),
+                            Span::styled(
+                                session.branch.as_deref().unwrap_or("?"),
+                                ratatui::style::Style::default().fg(theme.accent),
+                            ),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  CWD:    ", theme.dimmed()),
+                            Span::styled(&session.cwd, ratatui::style::Style::default().fg(theme.fg)),
+                        ]),
+                        Line::from(vec![
+                            Span::styled("  Updated:", theme.dimmed()),
+                            Span::styled(
+                                format!(" {}", format_session_relative_time(&session.updated_at)),
+                                ratatui::style::Style::default().fg(theme.fg),
+                            ),
+                        ]),
+                    ];
+                    if let Some(ref repo) = session.repository {
+                        lines.push(Line::from(vec![
+                            Span::styled("  Repo:   ", theme.dimmed()),
+                            Span::styled(repo, ratatui::style::Style::default().fg(theme.fg)),
+                        ]));
+                    }
+                    lines.push(Line::from(""));
+                    if let Some(ref summary) = session.summary {
+                        lines.push(Line::from(vec![
                             Span::styled("  ", theme.dimmed()),
-                            Span::styled(desc, ratatui::style::Style::default().fg(theme.fg_dim)),
-                        ])
-                    } else {
-                        Line::from("")
-                    },
-                ]
-            } else {
+                            Span::styled(summary.as_str(), ratatui::style::Style::default().fg(theme.fg_dim)),
+                        ]));
+                    }
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(vec![
+                        Span::styled("  Press ", theme.dimmed()),
+                        Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                        Span::styled(" to adopt this session as a herd task", theme.dimmed()),
+                    ]));
+                    lines
+                } else {
+                    vec![Line::from(Span::styled("  No session selected", theme.dimmed()))]
+                }
+            }
+            None => {
                 vec![Line::from(Span::styled("  No task selected", theme.dimmed()))]
             }
-        } else {
-            vec![Line::from(Span::styled("  No task selected", theme.dimmed()))]
         };
 
         let block = Block::default()
@@ -306,11 +432,18 @@ impl DashboardView {
             return;
         }
         use crate::tui::keybindings::keys as K;
+        let flat = flatten_dashboard_items(state);
+        let is_session = matches!(
+            flat.get(state.dashboard.selected_index),
+            Some(DashboardItem::UnmanagedSession(_))
+        );
+        let enter_label = if is_session { " adopt  " } else { " attach  " };
+
         let hints = Line::from(vec![
             Span::styled(format!(" [{}]", K::NEW_TASK), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" new task  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" attach  ", theme.dimmed()),
+            Span::styled(enter_label, theme.dimmed()),
             Span::styled(format!("[{}]", K::PAUSE_RESUME), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" pause  ", theme.dimmed()),
             Span::styled(format!("[{}]", K::MARK_DONE), ratatui::style::Style::default().fg(theme.accent)),
@@ -330,16 +463,37 @@ impl DashboardView {
     }
 }
 
-fn flatten_task_indices(state: &AppState) -> Vec<uuid::Uuid> {
-    let mut ids = Vec::new();
+fn flatten_dashboard_items(state: &AppState) -> Vec<DashboardItem> {
+    let mut items = Vec::new();
     for (_, tasks) in state.tasks_by_project() {
         for task in tasks {
-            ids.push(task.id);
+            items.push(DashboardItem::Task(task.id));
         }
     }
-    ids
+    for (idx, _) in state.unmanaged_sessions.iter().enumerate() {
+        items.push(DashboardItem::UnmanagedSession(idx));
+    }
+    items
 }
 
-fn selected_task_id(state: &AppState, flat: &[uuid::Uuid]) -> Option<uuid::Uuid> {
-    flat.get(state.dashboard.selected_index).copied()
+/// Format a timestamp string into a human-friendly relative time.
+fn format_session_relative_time(timestamp: &str) -> String {
+    let parsed = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%dT%H:%M:%S%.fZ")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S"));
+    match parsed {
+        Ok(dt) => {
+            let updated = dt.and_utc();
+            let ago = chrono::Utc::now() - updated;
+            if ago.num_minutes() < 1 {
+                "just now".to_string()
+            } else if ago.num_minutes() < 60 {
+                format!("{}m ago", ago.num_minutes())
+            } else if ago.num_hours() < 24 {
+                format!("{}h ago", ago.num_hours())
+            } else {
+                format!("{}d ago", ago.num_days())
+            }
+        }
+        Err(_) => timestamp.to_string(),
+    }
 }

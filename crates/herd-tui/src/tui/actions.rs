@@ -1,4 +1,5 @@
 use crate::client::CreateTaskRequest;
+use herd_core::copilot_sessions::CopilotSession;
 use herd_core::model::{Project, Task, TaskId, TaskStatus};
 
 use super::state::AppState;
@@ -24,6 +25,7 @@ pub enum Action {
     DashboardLoaded {
         projects: Vec<Project>,
         tasks: Vec<Task>,
+        unmanaged_sessions: Vec<CopilotSession>,
     },
     ProjectsLoaded(Vec<Project>),
     TaskSearchResults(Vec<Task>),
@@ -112,15 +114,30 @@ impl ActionHandler {
                 let client = state.client.clone();
                 let tx = state.action_tx.clone();
                 tokio::spawn(async move {
-                    let (projects, tasks) = tokio::join!(
-                        client.list_projects(),
-                        client.list_tasks(None),
+                    let projects_fut = client.list_projects();
+                    let tasks_fut = client.list_tasks(None);
+                    let sessions_fut = tokio::task::spawn_blocking(|| {
+                        let db_path = herd_core::copilot_sessions::copilot_session_store_path();
+                        match db_path {
+                            Some(p) => herd_core::copilot_sessions::list_copilot_sessions(&p, 50, None)
+                                .unwrap_or_default(),
+                            None => vec![],
+                        }
+                    });
+
+                    let (projects, tasks, sessions) = tokio::join!(
+                        projects_fut,
+                        tasks_fut,
+                        sessions_fut,
                     );
+                    let sessions = sessions.unwrap_or_default();
+
                     match (projects, tasks) {
                         (Ok(projects), Ok(tasks)) => {
                             let _ = tx.send(Action::DashboardLoaded {
                                 projects,
                                 tasks,
+                                unmanaged_sessions: sessions,
                             });
                         }
                         (p_res, t_res) => {
@@ -151,12 +168,36 @@ impl ActionHandler {
                 });
             }
 
-            Action::DashboardLoaded { projects, tasks } => {
+            Action::DashboardLoaded { projects, tasks, unmanaged_sessions } => {
                 state.connected = true;
                 let has_projects = !projects.is_empty();
                 state.projects = projects;
                 state.tasks = tasks;
                 state.loading = false;
+
+                // Filter sessions: keep only those not already managed by a task.
+                // A session is "managed" if any task's agent_session_id matches,
+                // or if its description contains "Adopted from Copilot session".
+                let managed_session_ids: std::collections::HashSet<&str> = state
+                    .tasks
+                    .iter()
+                    .filter_map(|t| t.agent_session_id.as_deref())
+                    .collect();
+                state.unmanaged_sessions = unmanaged_sessions
+                    .into_iter()
+                    .filter(|s| !managed_session_ids.contains(s.id.as_str()))
+                    .filter(|s| {
+                        // Only keep sessions updated in the last 7 days
+                        chrono::NaiveDateTime::parse_from_str(&s.updated_at, "%Y-%m-%dT%H:%M:%S%.fZ")
+                            .or_else(|_| chrono::NaiveDateTime::parse_from_str(&s.updated_at, "%Y-%m-%d %H:%M:%S"))
+                            .map(|dt| {
+                                let updated = dt.and_utc();
+                                (chrono::Utc::now() - updated).num_days() <= 7
+                            })
+                            .unwrap_or(true)
+                    })
+                    .collect();
+
                 // Transition from Loading to the appropriate initial view
                 let target = if has_projects {
                     ViewId::Dashboard
@@ -427,8 +468,8 @@ fn summary(action: &Action) -> String {
         Action::LoadProjects => "LoadProjects".into(),
         Action::SearchTasks(q) => format!("SearchTasks({q})"),
         Action::FetchBranches { git_root } => format!("FetchBranches({})", git_root.display()),
-        Action::DashboardLoaded { projects, tasks } => {
-            format!("DashboardLoaded({} projects, {} tasks)", projects.len(), tasks.len())
+        Action::DashboardLoaded { projects, tasks, unmanaged_sessions } => {
+            format!("DashboardLoaded({} projects, {} tasks, {} sessions)", projects.len(), tasks.len(), unmanaged_sessions.len())
         }
         Action::ProjectsLoaded(p) => format!("ProjectsLoaded({})", p.len()),
         Action::TaskSearchResults(t) => format!("TaskSearchResults({})", t.len()),
