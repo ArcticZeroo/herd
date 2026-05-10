@@ -3,10 +3,13 @@
 pub mod agent;
 pub mod convert;
 pub mod daemon;
+pub mod helpers;
 pub mod project;
 pub mod server;
 pub mod state;
 pub mod task;
+mod task_crud;
+mod task_lifecycle;
 
 pub use server::run_server;
 pub use state::AppState;

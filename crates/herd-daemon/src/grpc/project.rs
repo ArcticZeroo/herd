@@ -9,6 +9,7 @@ use herd_proto::{
 };
 
 use super::convert::project_row_to_proto;
+use super::helpers::{map_db_err, map_db_err_with_not_found, ok_or_not_found, require_field};
 use super::state::AppState;
 
 pub struct ProjectServiceImpl {
@@ -31,7 +32,7 @@ impl ProjectService for ProjectServiceImpl {
             .state
             .db
             .list_projects()
-            .map_err(|e| Status::internal(format!("db error: {e}")))?;
+            .map_err(map_db_err("list projects"))?;
 
         let projects: Vec<Project> = rows.into_iter().map(project_row_to_proto).collect();
         Ok(Response::new(ListProjectsResponse { projects }))
@@ -42,16 +43,14 @@ impl ProjectService for ProjectServiceImpl {
         request: Request<GetProjectRequest>,
     ) -> Result<Response<Project>, Status> {
         let id = &request.get_ref().id;
-        if id.is_empty() {
-            return Err(Status::invalid_argument("id is required"));
-        }
+        require_field(id, "id")?;
 
         let row = self
             .state
             .db
             .get_project(id)
-            .map_err(|e| Status::internal(format!("db error: {e}")))?
-            .ok_or_else(|| Status::not_found(format!("project {id} not found")))?;
+            .map_err(map_db_err("get project"))?;
+        let row = ok_or_not_found(row, "project", id)?;
 
         Ok(Response::new(project_row_to_proto(row)))
     }
@@ -61,9 +60,7 @@ impl ProjectService for ProjectServiceImpl {
         request: Request<CreateProjectRequest>,
     ) -> Result<Response<Project>, Status> {
         let req = request.into_inner();
-        if req.name.is_empty() {
-            return Err(Status::invalid_argument("name is required"));
-        }
+        require_field(&req.name, "name")?;
 
         let row = self
             .state
@@ -76,7 +73,7 @@ impl ProjectService for ProjectServiceImpl {
                 &req.git_roots,
                 &req.main_branch,
             )
-            .map_err(|e| Status::internal(format!("db error: {e}")))?;
+            .map_err(map_db_err("create project"))?;
 
         Ok(Response::new(project_row_to_proto(row)))
     }
@@ -86,15 +83,13 @@ impl ProjectService for ProjectServiceImpl {
         request: Request<DeleteProjectRequest>,
     ) -> Result<Response<()>, Status> {
         let id = &request.get_ref().id;
-        if id.is_empty() {
-            return Err(Status::invalid_argument("id is required"));
-        }
+        require_field(id, "id")?;
 
         let deleted = self
             .state
             .db
             .delete_project(id)
-            .map_err(|e| Status::internal(format!("db error: {e}")))?;
+            .map_err(map_db_err("delete project"))?;
 
         if !deleted {
             return Err(Status::not_found(format!("project {id} not found")));
@@ -108,24 +103,16 @@ impl ProjectService for ProjectServiceImpl {
         request: Request<AddGitRootRequest>,
     ) -> Result<Response<Project>, Status> {
         let req = request.into_inner();
-        if req.project_id.is_empty() {
-            return Err(Status::invalid_argument("project_id is required"));
-        }
-        if req.git_root_path.is_empty() {
-            return Err(Status::invalid_argument("git_root_path is required"));
-        }
+        require_field(&req.project_id, "project_id")?;
+        require_field(&req.git_root_path, "git_root_path")?;
 
+        // The DB layer returns DatabaseError::NotFound for missing projects;
+        // map_db_err_with_not_found converts that to gRPC NotFound status.
         let row = self
             .state
             .db
             .add_project_git_root(&req.project_id, &req.git_root_path)
-            .map_err(|e| {
-                if e.to_string().contains("not found") || e.to_string().contains("NotFound") {
-                    Status::not_found(format!("project {} not found", req.project_id))
-                } else {
-                    Status::internal(format!("db error: {e}"))
-                }
-            })?;
+            .map_err(map_db_err_with_not_found)?;
 
         Ok(Response::new(project_row_to_proto(row)))
     }

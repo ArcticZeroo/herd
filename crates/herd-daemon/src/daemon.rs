@@ -41,7 +41,7 @@ impl Daemon {
     /// Create a new daemon instance, initializing the database and subsystems.
     pub async fn new(config: HerdConfig) -> Result<Self> {
         let data = data_dir();
-        std::fs::create_dir_all(&data).context("creating data directory")?;
+        tokio::fs::create_dir_all(&data).await.context("creating data directory")?;
 
         let db_path = data.join("herd.db");
         let db = Database::new(&db_path)
@@ -295,7 +295,9 @@ impl Daemon {
                 Ok(Some(sid)) => sid,
                 _ => {
                     tracing::info!(task_id = %task.id, "no session ID for task, marking as paused");
-                    let _ = self.db.update_task_status(&task.id, "paused");
+                    if let Err(e) = self.db.update_task_status(&task.id, "paused") {
+                        tracing::warn!(task_id = %task.id, error = %e, "failed to mark task as paused");
+                    }
                     continue;
                 }
             };
@@ -308,7 +310,9 @@ impl Daemon {
 
             // Don't auto-spawn — just mark as paused with session info preserved.
             // User can explicitly resume from the TUI.
-            let _ = self.db.update_task_status(&task.id, "paused");
+            if let Err(e) = self.db.update_task_status(&task.id, "paused") {
+                tracing::warn!(task_id = %task.id, error = %e, "failed to mark recovered task as paused");
+            }
         }
     }
 }
