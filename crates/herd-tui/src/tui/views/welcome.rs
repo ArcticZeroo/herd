@@ -17,6 +17,8 @@ use super::View;
 enum WelcomeMode {
     Menu,
     PickDirectory,
+    CloneUrl,
+    ClonePickDest,
 }
 
 #[derive(Debug)]
@@ -24,6 +26,7 @@ pub struct WelcomeView {
     mode: WelcomeMode,
     selected: usize,
     picker: DirPicker,
+    url_input: String,
     message: Option<(String, bool)>, // (text, is_error)
 }
 
@@ -33,6 +36,7 @@ impl Default for WelcomeView {
             mode: WelcomeMode::Menu,
             selected: 0,
             picker: DirPicker::new(""),
+            url_input: String::new(),
             message: None,
         }
     }
@@ -62,7 +66,10 @@ impl View for WelcomeView {
 
         match self.mode {
             WelcomeMode::Menu => self.render_menu(frame, content_area, theme),
-            WelcomeMode::PickDirectory => self.render_pick(frame, content_area, theme),
+            WelcomeMode::PickDirectory | WelcomeMode::ClonePickDest => {
+                self.render_pick(frame, content_area, theme);
+            }
+            WelcomeMode::CloneUrl => self.render_clone_url(frame, content_area, theme),
         }
 
         // Hint bar
@@ -77,13 +84,19 @@ impl View for WelcomeView {
                 Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" quit", theme.dimmed()),
             ]),
-            WelcomeMode::PickDirectory => Line::from(vec![
+            WelcomeMode::PickDirectory | WelcomeMode::ClonePickDest => Line::from(vec![
                 Span::styled(" [Tab]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" complete  ", theme.dimmed()),
                 Span::styled("[Ctrl+B]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" browse  ", theme.dimmed()),
                 Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" register  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back", theme.dimmed()),
+            ]),
+            WelcomeMode::CloneUrl => Line::from(vec![
+                Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" next  ", theme.dimmed()),
                 Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" back", theme.dimmed()),
             ]),
@@ -100,11 +113,13 @@ impl View for WelcomeView {
         match self.mode {
             WelcomeMode::Menu => self.handle_menu_key(key),
             WelcomeMode::PickDirectory => self.handle_pick_key(key, action_tx),
+            WelcomeMode::CloneUrl => self.handle_clone_url_key(key),
+            WelcomeMode::ClonePickDest => self.handle_clone_pick_dest_key(key, action_tx),
         }
     }
 
     fn captures_input(&self) -> bool {
-        self.mode == WelcomeMode::PickDirectory
+        matches!(self.mode, WelcomeMode::PickDirectory | WelcomeMode::CloneUrl | WelcomeMode::ClonePickDest)
     }
 }
 
@@ -151,7 +166,7 @@ impl WelcomeView {
 
         let options = [
             "Register a local directory",
-            "Clone from a git URL (coming soon)",
+            "Clone from a git URL",
         ];
         for (i, opt) in options.iter().enumerate() {
             let (icon, style) = if i == self.selected {
@@ -190,11 +205,14 @@ impl WelcomeView {
             ])
             .split(area);
 
-        // Title + message
+        let title = match self.mode {
+            WelcomeMode::ClonePickDest => "  Select a destination directory for clone:",
+            _ => "  Select a project directory:",
+        };
         let mut header_lines = vec![
             Line::from(""),
             Line::from(Span::styled(
-                "  Select a project directory:",
+                title,
                 ratatui::style::Style::default()
                     .fg(theme.fg)
                     .add_modifier(Modifier::BOLD),
@@ -229,10 +247,18 @@ impl WelcomeView {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Enter) => {
-                if self.selected == 0 {
-                    self.mode = WelcomeMode::PickDirectory;
-                    self.picker = DirPicker::new("");
-                    self.message = None;
+                match self.selected {
+                    0 => {
+                        self.mode = WelcomeMode::PickDirectory;
+                        self.picker = DirPicker::new("");
+                        self.message = None;
+                    }
+                    1 => {
+                        self.mode = WelcomeMode::CloneUrl;
+                        self.url_input.clear();
+                        self.message = None;
+                    }
+                    _ => {}
                 }
                 true
             }
@@ -344,6 +370,213 @@ impl WelcomeView {
             }
             Err(e) => {
                 self.message = Some((format!("Failed: {e}"), true));
+            }
+        }
+    }
+
+    fn render_clone_url(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(6),
+                Constraint::Min(5),
+            ])
+            .split(area);
+
+        let mut lines = vec![
+            Line::from(""),
+            Line::from(Span::styled(
+                "  Enter a git URL to clone:",
+                ratatui::style::Style::default()
+                    .fg(theme.fg)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+        ];
+
+        if let Some((ref msg, is_error)) = self.message {
+            let style = if is_error {
+                ratatui::style::Style::default().fg(ratatui::style::Color::Red)
+            } else {
+                ratatui::style::Style::default().fg(ratatui::style::Color::Green)
+            };
+            lines.push(Line::from(Span::styled(format!("  {msg}"), style)));
+        }
+
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(theme.border_style(true))
+            .title(" Clone Repository ");
+        frame.render_widget(Paragraph::new(lines).block(block), chunks[0]);
+
+        let input_line = Line::from(vec![
+            Span::styled("  URL: ", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(&self.url_input, ratatui::style::Style::default().fg(theme.fg)),
+            Span::styled("█", ratatui::style::Style::default().fg(theme.accent)),
+        ]);
+        frame.render_widget(Paragraph::new(input_line), chunks[1]);
+    }
+
+    fn handle_clone_url_key(&mut self, key: KeyEvent) -> bool {
+        match (key.modifiers, key.code) {
+            (KeyModifiers::NONE, KeyCode::Esc) => {
+                self.mode = WelcomeMode::Menu;
+                self.message = None;
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Enter) => {
+                let url = self.url_input.trim().to_string();
+                if url.is_empty() {
+                    self.message = Some(("Please enter a URL".to_string(), true));
+                    return true;
+                }
+                if !url.contains("://") && !url.contains('@') && !url.ends_with(".git") {
+                    self.message = Some(("Does not look like a git URL".to_string(), true));
+                    return true;
+                }
+                self.mode = WelcomeMode::ClonePickDest;
+                self.picker = DirPicker::new("");
+                self.message = None;
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Backspace) => {
+                self.url_input.pop();
+                true
+            }
+            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(c)) => {
+                self.url_input.push(c);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn handle_clone_pick_dest_key(
+        &mut self,
+        key: KeyEvent,
+        action_tx: &mpsc::UnboundedSender<Action>,
+    ) -> bool {
+        match self.picker.handle_key(key) {
+            PickerEvent::Selected(dest_dir) => {
+                self.try_clone_and_register(&dest_dir, action_tx);
+                true
+            }
+            PickerEvent::Cancelled => {
+                self.mode = WelcomeMode::CloneUrl;
+                self.message = None;
+                true
+            }
+            PickerEvent::Consumed => true,
+            PickerEvent::Ignored => false,
+        }
+    }
+
+    fn try_clone_and_register(
+        &mut self,
+        dest_parent: &std::path::Path,
+        action_tx: &mpsc::UnboundedSender<Action>,
+    ) {
+        use herd_core::config::mutation::{add_project_to_config, find_duplicate_project};
+        use herd_core::config::schema::{HerdConfig, ProjectConfig};
+
+        let abs_dest = match std::fs::canonicalize(dest_parent) {
+            Ok(p) => p,
+            Err(e) => {
+                self.message = Some((format!("Invalid path: {e}"), true));
+                return;
+            }
+        };
+
+        if !abs_dest.is_dir() {
+            self.message = Some(("Destination is not a directory".to_string(), true));
+            return;
+        }
+
+        let url = self.url_input.trim();
+
+        let repo_name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or("repo")
+            .trim_end_matches(".git")
+            .to_string();
+
+        let clone_path = abs_dest.join(&repo_name);
+        if clone_path.exists() {
+            self.message = Some((format!("'{}' already exists in destination", repo_name), true));
+            return;
+        }
+
+        self.message = Some((format!("Cloning '{repo_name}'..."), false));
+
+        let output = std::process::Command::new("git")
+            .args(["clone", url, clone_path.to_str().unwrap_or("")])
+            .output();
+
+        match output {
+            Ok(result) if result.status.success() => {}
+            Ok(result) => {
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                self.message = Some((format!("Clone failed: {stderr}"), true));
+                return;
+            }
+            Err(e) => {
+                self.message = Some((format!("Failed to run git: {e}"), true));
+                return;
+            }
+        }
+
+        let config_path = HerdConfig::default_path();
+        if !config_path.exists() {
+            if let Some(parent) = config_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&config_path, "[defaults]\nmain_branch = \"main\"\n");
+        }
+
+        let remote_url = Some(url.to_string());
+        let main_branch = herd_core::git_detect::git_detect_main_branch(&clone_path);
+
+        match find_duplicate_project(&config_path, remote_url.as_deref(), Some(&clone_path)) {
+            Ok(Some(existing)) => {
+                self.message = Some((format!("✓  Cloned! Already registered as '{existing}'"), false));
+                let _ = action_tx.send(Action::LoadDashboard);
+                return;
+            }
+            Err(e) => {
+                self.message = Some((format!("Cloned but config error: {e}"), true));
+                return;
+            }
+            Ok(None) => {}
+        }
+
+        let project = ProjectConfig {
+            name: repo_name.clone(),
+            remote_url,
+            main_branch,
+            checkouts: vec![clone_path],
+            setup_commands: vec![],
+            agent_command: None,
+            agent_type: None,
+            working_dir: None,
+            admin_required: false,
+            max_worktrees: None,
+            worktree_create_command: None,
+            worktree_remove_command: None,
+            cleanup_commands: vec![],
+            auto_cleanup: None,
+        };
+
+        match add_project_to_config(&config_path, &project) {
+            Ok(()) => {
+                self.message = Some((
+                    format!("✓  Cloned and registered '{repo_name}'! Loading..."),
+                    false,
+                ));
+                let _ = action_tx.send(Action::LoadDashboard);
+            }
+            Err(e) => {
+                self.message = Some((format!("Cloned but registration failed: {e}"), true));
             }
         }
     }
