@@ -57,6 +57,7 @@ pub fn handle_daemon_connection_lost(state: &mut AppState) {
     state.connected = false;
     state.loading = false;
     if was_connected {
+        tracing::warn!("daemon connection lost, will retry every ~1s");
         state.notification = Some(crate::tui::state::Notification::error(
             "Lost connection to daemon. Attempting to reconnect...".to_string(),
         ));
@@ -65,6 +66,7 @@ pub fn handle_daemon_connection_lost(state: &mut AppState) {
 
 pub fn handle_health_check(state: &mut AppState) {
     if !state.connected {
+        tracing::debug!("health check: attempting reconnect");
         // Try to reconnect by loading dashboard
         send_or_warn(&state.action_tx, Action::LoadDashboard);
     }

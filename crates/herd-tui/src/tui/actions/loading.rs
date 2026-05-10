@@ -84,11 +84,19 @@ pub fn handle_dashboard_loaded(
     tasks: Vec<Task>,
     unmanaged_sessions: Vec<herd_core::copilot_sessions::CopilotSession>,
 ) {
+    let was_disconnected = !state.connected;
     state.connected = true;
     let has_projects = !projects.is_empty();
     state.projects = projects;
     state.tasks = tasks;
     state.loading = false;
+
+    if was_disconnected {
+        tracing::info!("reconnected to daemon");
+        state.notification = Some(crate::tui::state::Notification::info(
+            "Reconnected to daemon".to_string(),
+        ));
+    }
 
     // Filter sessions: keep only those not already managed by a task.
     let managed_session_ids: std::collections::HashSet<&str> = state
