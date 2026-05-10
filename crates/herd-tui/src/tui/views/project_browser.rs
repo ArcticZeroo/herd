@@ -9,11 +9,33 @@ use tokio::sync::mpsc;
 use crate::tui::actions::Action;
 use crate::tui::state::AppState;
 use crate::tui::theme::Theme;
+use crate::tui::widgets::dir_picker::{DirPicker, PickerEvent};
 
 use super::View;
 
-#[derive(Debug, Default)]
-pub struct ProjectBrowserView;
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum BrowserMode {
+    Normal,
+    AddProject,
+    AddCheckout,
+}
+
+#[derive(Debug)]
+pub struct ProjectBrowserView {
+    mode: BrowserMode,
+    picker: Option<DirPicker>,
+    message: Option<(String, bool)>,
+}
+
+impl Default for ProjectBrowserView {
+    fn default() -> Self {
+        Self {
+            mode: BrowserMode::Normal,
+            picker: None,
+            message: None,
+        }
+    }
+}
 
 impl View for ProjectBrowserView {
     fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
@@ -33,6 +55,185 @@ impl View for ProjectBrowserView {
         ]);
         frame.render_widget(Paragraph::new(tab_line).style(theme.header()), chunks[0]);
 
+        // If picker is active, split the main area
+        if let Some(ref picker) = self.picker {
+            let split = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Percentage(50),
+                    Constraint::Percentage(50),
+                ])
+                .split(chunks[1]);
+
+            self.render_project_list(frame, split[0], state, theme);
+
+            // Picker title
+            let picker_title = match self.mode {
+                BrowserMode::AddProject => " Register New Project — select directory ",
+                BrowserMode::AddCheckout => " Add Checkout — select directory ",
+                _ => " Select Directory ",
+            };
+            let picker_block = Block::default()
+                .title(picker_title)
+                .borders(Borders::ALL)
+                .border_style(theme.border_style(true));
+            let picker_inner = picker_block.inner(split[1]);
+            frame.render_widget(picker_block, split[1]);
+
+            // Render message if any
+            if let Some((ref msg, is_error)) = self.message {
+                let style = if is_error {
+                    ratatui::style::Style::default().fg(ratatui::style::Color::Red)
+                } else {
+                    ratatui::style::Style::default().fg(ratatui::style::Color::Green)
+                };
+                let msg_area = Rect {
+                    x: picker_inner.x,
+                    y: picker_inner.y,
+                    width: picker_inner.width,
+                    height: 1,
+                };
+                frame.render_widget(Paragraph::new(Line::from(Span::styled(msg, style))), msg_area);
+                let rest = Rect {
+                    x: picker_inner.x,
+                    y: picker_inner.y + 1,
+                    width: picker_inner.width,
+                    height: picker_inner.height.saturating_sub(1),
+                };
+                picker.render(frame, rest, theme);
+            } else {
+                picker.render(frame, picker_inner, theme);
+            }
+        } else {
+            self.render_project_list(frame, chunks[1], state, theme);
+        }
+
+        // Hint bar
+        if let Some(ref notif) = state.notification {
+            crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
+        } else if self.picker.is_some() {
+            let hints = Line::from(vec![
+                Span::styled(" [Tab]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" complete  ", theme.dimmed()),
+                Span::styled("[Ctrl+B]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" browse  ", theme.dimmed()),
+                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" select  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" cancel", theme.dimmed()),
+            ]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        } else {
+            let hints = Line::from(vec![
+                Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" new task  ", theme.dimmed()),
+                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" new project  ", theme.dimmed()),
+                Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" add checkout  ", theme.dimmed()),
+                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" expand  ", theme.dimmed()),
+                Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" help  ", theme.dimmed()),
+                Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" quit", theme.dimmed()),
+            ]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+        }
+    }
+
+    fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        state: &mut AppState,
+        action_tx: &mpsc::UnboundedSender<Action>,
+    ) -> bool {
+        // If picker is active, route keys to it
+        if let Some(ref mut picker) = self.picker {
+            match picker.handle_key(key) {
+                PickerEvent::Selected(path) => {
+                    self.handle_picker_result(path, state, action_tx);
+                    return true;
+                }
+                PickerEvent::Cancelled => {
+                    self.picker = None;
+                    self.mode = BrowserMode::Normal;
+                    self.message = None;
+                    return true;
+                }
+                PickerEvent::Consumed => return true,
+                PickerEvent::Ignored => return false,
+            }
+        }
+
+        // Normal mode key handling
+        match (key.modifiers, key.code) {
+            (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down) => {
+                if !state.projects.is_empty() {
+                    state.project_browser.selected_project =
+                        (state.project_browser.selected_project + 1)
+                            .min(state.projects.len() - 1);
+                }
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('k') | KeyCode::Up) => {
+                state.project_browser.selected_project =
+                    state.project_browser.selected_project.saturating_sub(1);
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Enter) => {
+                let idx = state.project_browser.selected_project;
+                let expanded = state.project_browser.expanded.entry(idx).or_insert(false);
+                *expanded = !*expanded;
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('t')) => {
+                let _ = action_tx.send(Action::PushView(super::ViewId::TaskWizard));
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('n')) => {
+                self.mode = BrowserMode::AddProject;
+                self.picker = Some(DirPicker::new(""));
+                self.message = None;
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('a')) => {
+                if state.projects.is_empty() {
+                    let _ = action_tx.send(Action::ShowNotification(
+                        "No projects to add checkout to. Register a project first.".to_string(),
+                    ));
+                } else {
+                    self.mode = BrowserMode::AddCheckout;
+                    self.picker = Some(DirPicker::new(""));
+                    self.message = None;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn captures_input(&self) -> bool {
+        self.picker.is_some()
+    }
+
+    fn on_enter(
+        &mut self,
+        _state: &mut AppState,
+        action_tx: &mpsc::UnboundedSender<Action>,
+    ) {
+        let _ = action_tx.send(Action::LoadProjects);
+    }
+}
+
+impl ProjectBrowserView {
+    fn render_project_list(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        state: &AppState,
+        theme: &Theme,
+    ) {
         let mut items: Vec<ListItem> = Vec::new();
         for (i, project) in state.projects.iter().enumerate() {
             let expanded = state.project_browser.expanded.get(&i).copied().unwrap_or(false);
@@ -91,132 +292,146 @@ impl View for ProjectBrowserView {
         let block = Block::default()
             .borders(Borders::ALL)
             .title(" Projects ")
-            .border_style(theme.border_style(true));
+            .border_style(theme.border_style(self.picker.is_none()));
 
         if items.is_empty() {
             let empty_lines = vec![
                 Line::from(""),
                 Line::from(Span::styled(
-                    "  No projects registered.",
+                    "  No projects registered. Press [n] to add one.",
                     ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
-                )),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "  To add projects, edit your config file:",
-                    theme.dimmed(),
-                )),
-                Line::from(Span::styled(
-                    "    ~/.config/herd/config.toml",
-                    ratatui::style::Style::default().fg(theme.fg),
-                )),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "  Run 'herd init' to create a starter config, then add:",
-                    theme.dimmed(),
-                )),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "    [[projects]]",
-                    ratatui::style::Style::default().fg(theme.accent),
-                )),
-                Line::from(Span::styled(
-                    "    name = \"my-project\"",
-                    ratatui::style::Style::default().fg(theme.accent),
-                )),
-                Line::from(Span::styled(
-                    "    checkouts = [\"C:\\\\path\\\\to\\\\repo\"]",
-                    ratatui::style::Style::default().fg(theme.accent),
                 )),
             ];
             frame.render_widget(
                 Paragraph::new(empty_lines).block(block),
-                chunks[1],
+                area,
             );
         } else {
             let list = List::new(items)
                 .block(block)
                 .highlight_style(theme.selected());
-            frame.render_widget(list, chunks[1]);
-        }
-
-        if let Some(ref notif) = state.notification {
-            crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
-        } else {
-            let hints = Line::from(vec![
-                Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" new task  ", theme.dimmed()),
-                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" new project  ", theme.dimmed()),
-                Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" add checkout  ", theme.dimmed()),
-                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" expand  ", theme.dimmed()),
-                Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" help  ", theme.dimmed()),
-                Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" quit", theme.dimmed()),
-            ]);
-            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+            frame.render_widget(list, area);
         }
     }
 
-    fn handle_key(
+    fn handle_picker_result(
         &mut self,
-        key: KeyEvent,
-        state: &mut AppState,
-        action_tx: &mpsc::UnboundedSender<Action>,
-    ) -> bool {
-        match (key.modifiers, key.code) {
-            (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down) => {
-                if !state.projects.is_empty() {
-                    state.project_browser.selected_project =
-                        (state.project_browser.selected_project + 1)
-                            .min(state.projects.len() - 1);
-                }
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Char('k') | KeyCode::Up) => {
-                state.project_browser.selected_project =
-                    state.project_browser.selected_project.saturating_sub(1);
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Enter) => {
-                let idx = state.project_browser.selected_project;
-                let expanded = state.project_browser.expanded.entry(idx).or_insert(false);
-                *expanded = !*expanded;
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Char('t')) => {
-                let _ = action_tx.send(Action::PushView(super::ViewId::TaskWizard));
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Char('n')) => {
-                let _ = action_tx.send(Action::ShowNotification(
-                    "Use 'herd register [name] [path]' to add a project".to_string(),
-                ));
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Char('a')) => {
-                if state.projects.is_empty() {
-                    let _ = action_tx.send(Action::ShowNotification(
-                        "No projects to add checkout to. Register a project first.".to_string(),
-                    ));
-                } else {
-                    let _ = action_tx.send(Action::ShowNotification(
-                        "Use 'herd register [path]' in the project directory to add a checkout".to_string(),
-                    ));
-                }
-                true
-            }
-            _ => false,
-        }
-    }
-
-    fn on_enter(
-        &mut self,
-        _state: &mut AppState,
+        raw_path: std::path::PathBuf,
+        state: &AppState,
         action_tx: &mpsc::UnboundedSender<Action>,
     ) {
-        let _ = action_tx.send(Action::LoadProjects);
+        use herd_core::config::mutation::{
+            add_checkout_to_config, add_project_to_config, find_duplicate_project,
+        };
+        use herd_core::config::schema::{HerdConfig, ProjectConfig};
+        use herd_core::git_detect;
+
+        let abs_path = match std::fs::canonicalize(&raw_path) {
+            Ok(p) => p,
+            Err(e) => {
+                self.message = Some((format!("Invalid path: {e}"), true));
+                return;
+            }
+        };
+
+        if !abs_path.is_dir() {
+            self.message = Some(("Path is not a directory".to_string(), true));
+            return;
+        }
+
+        let config_path = HerdConfig::default_path();
+        if !config_path.exists() {
+            if let Some(parent) = config_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&config_path, "[defaults]\nmain_branch = \"main\"\n");
+        }
+
+        match self.mode {
+            BrowserMode::AddProject => {
+                let is_git = git_detect::is_git_repo(&abs_path);
+                let remote_url = if is_git { git_detect::git_detect_remote(&abs_path) } else { None };
+                let main_branch = if is_git { git_detect::git_detect_main_branch(&abs_path) } else { None };
+                let auto_name = if is_git {
+                    git_detect::git_detect_repo_name(&abs_path)
+                } else {
+                    abs_path.file_name().and_then(|n| n.to_str()).map(|s| s.to_string())
+                };
+                let project_name = auto_name.unwrap_or_else(|| "my-project".to_string());
+
+                match find_duplicate_project(&config_path, remote_url.as_deref(), Some(&abs_path)) {
+                    Ok(Some(existing)) => {
+                        self.message = Some((format!("Already registered as '{existing}'"), true));
+                        return;
+                    }
+                    Err(e) => {
+                        self.message = Some((format!("Config error: {e}"), true));
+                        return;
+                    }
+                    Ok(None) => {}
+                }
+
+                let project = ProjectConfig {
+                    name: project_name.clone(),
+                    remote_url,
+                    main_branch,
+                    checkouts: vec![abs_path],
+                    setup_commands: vec![],
+                    agent_command: None,
+                    agent_type: None,
+                    working_dir: None,
+                    admin_required: false,
+                    max_worktrees: None,
+                    worktree_create_command: None,
+                    worktree_remove_command: None,
+                    cleanup_commands: vec![],
+                    auto_cleanup: None,
+                };
+
+                match add_project_to_config(&config_path, &project) {
+                    Ok(()) => {
+                        let _ = action_tx.send(Action::ShowNotification(
+                            format!("✓  Registered '{project_name}'"),
+                        ));
+                        let _ = action_tx.send(Action::LoadProjects);
+                        self.picker = None;
+                        self.mode = BrowserMode::Normal;
+                        self.message = None;
+                    }
+                    Err(e) => {
+                        self.message = Some((format!("Failed: {e}"), true));
+                    }
+                }
+            }
+            BrowserMode::AddCheckout => {
+                let selected_idx = state.project_browser.selected_project;
+                let project_name = state
+                    .projects
+                    .get(selected_idx)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
+
+                if project_name.is_empty() {
+                    self.message = Some(("No project selected".to_string(), true));
+                    return;
+                }
+
+                match add_checkout_to_config(&config_path, &project_name, &abs_path) {
+                    Ok(()) => {
+                        let _ = action_tx.send(Action::ShowNotification(
+                            format!("✓  Added checkout to '{project_name}'"),
+                        ));
+                        let _ = action_tx.send(Action::LoadProjects);
+                        self.picker = None;
+                        self.mode = BrowserMode::Normal;
+                        self.message = None;
+                    }
+                    Err(e) => {
+                        self.message = Some((format!("Failed: {e}"), true));
+                    }
+                }
+            }
+            BrowserMode::Normal => {}
+        }
     }
 }
