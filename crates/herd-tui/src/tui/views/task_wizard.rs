@@ -217,14 +217,18 @@ impl View for TaskWizardView {
             WizardStep::BranchName => Line::from(vec![
                 Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" next  ", theme.dimmed()),
+                Span::styled("[Shift+Tab]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back  ", theme.dimmed()),
                 Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" back", theme.dimmed()),
+                Span::styled(" cancel", theme.dimmed()),
             ]),
             WizardStep::InitialPrompt => Line::from(vec![
                 Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" create task  ", theme.dimmed()),
+                Span::styled("[Shift+Tab]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back  ", theme.dimmed()),
                 Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" back", theme.dimmed()),
+                Span::styled(" cancel", theme.dimmed()),
             ]),
         };
         frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
@@ -239,12 +243,18 @@ impl View for TaskWizardView {
         let step = state.task_wizard.step;
 
         match (key.modifiers, key.code) {
-            // Esc: go back one step, or cancel from first step
+            // Esc: always close the wizard
             (KeyModifiers::NONE, KeyCode::Esc) => {
+                let _ = action_tx.send(Action::PopView);
+                true
+            }
+
+            // Shift+Tab / Left: go back one step
+            (KeyModifiers::SHIFT, KeyCode::BackTab) | (KeyModifiers::NONE, KeyCode::Left)
+                if step != WizardStep::SelectProject =>
+            {
                 if let Some(prev) = step.prev() {
                     state.task_wizard.step = prev;
-                } else {
-                    let _ = action_tx.send(Action::PopView);
                 }
                 true
             }

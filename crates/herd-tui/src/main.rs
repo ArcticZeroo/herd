@@ -32,6 +32,10 @@ enum Commands {
     Attach {
         /// Task ID to attach to
         task_id: String,
+
+        /// Daemon gRPC endpoint
+        #[arg(long, default_value = "http://127.0.0.1:50051")]
+        endpoint: String,
     },
     /// Open task in Windows Terminal split pane
     Open {
@@ -40,6 +44,10 @@ enum Commands {
         /// Worktree path override
         #[arg(long)]
         worktree: Option<String>,
+
+        /// Daemon gRPC endpoint
+        #[arg(long, default_value = "http://127.0.0.1:50051")]
+        endpoint: String,
     },
     /// List all tasks
     List {
@@ -105,10 +113,10 @@ async fn main() -> Result<()> {
         .init();
 
     match cli.command {
-        Some(Commands::Attach { task_id }) => {
-            attach::run_attach(&cli.endpoint, &task_id).await?;
+        Some(Commands::Attach { task_id, endpoint }) => {
+            attach::run_attach(&endpoint, &task_id).await?;
         }
-        Some(Commands::Open { task_id, worktree }) => {
+        Some(Commands::Open { task_id, worktree, endpoint }) => {
             let worktree_path = worktree.unwrap_or_else(|| ".".to_string());
             let herd_exe = terminal::herd_exe_path()?;
             let herd_exe_str = herd_exe.to_string_lossy();
@@ -117,7 +125,7 @@ async fn main() -> Result<()> {
                 &worktree_path,
                 &task_id,
                 &herd_exe_str,
-                &cli.endpoint,
+                &endpoint,
             )?;
         }
         Some(Commands::List { project, active }) => {
@@ -217,7 +225,7 @@ mod tests {
     fn test_cli_parsing_attach() {
         let cli = Cli::parse_from(["herd", "attach", "task-abc"]);
         match cli.command {
-            Some(super::Commands::Attach { task_id }) => {
+            Some(super::Commands::Attach { task_id, endpoint: _ }) => {
                 assert_eq!(task_id, "task-abc");
             }
             _ => panic!("expected Attach command"),
@@ -228,7 +236,7 @@ mod tests {
     fn test_cli_parsing_open() {
         let cli = Cli::parse_from(["herd", "open", "task-xyz", "--worktree", "/some/path"]);
         match cli.command {
-            Some(super::Commands::Open { task_id, worktree }) => {
+            Some(super::Commands::Open { task_id, worktree, endpoint: _ }) => {
                 assert_eq!(task_id, "task-xyz");
                 assert_eq!(worktree.as_deref(), Some("/some/path"));
             }

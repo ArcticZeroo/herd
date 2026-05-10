@@ -169,9 +169,17 @@ impl ActionHandler {
                 let tx = state.action_tx.clone();
                 tokio::spawn(async move {
                     match client.create_task(req).await {
-                        Ok(_task) => {
+                        Ok(task) => {
+                            let task_id = task.id;
+                            // Start the task (transitions from pending → active, spawns agent)
+                            if let Err(e) = client.set_task_status(task_id, TaskStatus::Active).await {
+                                tracing::warn!("Task created but failed to start: {e}");
+                                let _ = tx.send(Action::ShowError(format!("Task created but failed to start: {e}")));
+                            }
                             let _ = tx.send(Action::LoadDashboard);
-                            let _ = tx.send(Action::ShowNotification("Task created".into()));
+                            let _ = tx.send(Action::ShowNotification("Task created and started".into()));
+                            // Auto-attach to the new task
+                            let _ = tx.send(Action::AttachToTask(task_id));
                         }
                         Err(e) => {
                             let _ = tx.send(Action::ShowError(format!("Create failed: {e}")));
