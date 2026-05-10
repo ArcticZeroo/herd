@@ -198,6 +198,8 @@ message CreateTaskRequest {
   string description = 3;
   string branch      = 4;
   AgentConfig agent_config = 5;
+  string worktree_path = 6;       // Optional: set for adopted sessions
+  string agent_session_id = 7;    // Optional: Copilot session ID for resumption
 }
 
 message AgentConfig {

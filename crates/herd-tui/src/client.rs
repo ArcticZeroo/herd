@@ -166,6 +166,8 @@ impl DaemonClient {
                 description: req.description.unwrap_or_default(),
                 branch: req.branch,
                 agent_config,
+                worktree_path: req.worktree_path.unwrap_or_default(),
+                agent_session_id: req.agent_session_id.unwrap_or_default(),
             })
             .await?;
 
@@ -363,6 +365,8 @@ pub struct CreateTaskRequest {
     pub description: Option<String>,
     pub branch: String,
     pub agent_command: Option<String>,
+    pub worktree_path: Option<String>,
+    pub agent_session_id: Option<String>,
 }
 
 /// Events streamed from the daemon to keep the TUI in sync.

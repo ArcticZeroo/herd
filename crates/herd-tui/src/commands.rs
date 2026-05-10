@@ -83,6 +83,8 @@ pub async fn run_new(
             description,
             branch,
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         }))
         .await
         .context("CreateTask RPC failed")?

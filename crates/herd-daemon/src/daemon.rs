@@ -120,6 +120,7 @@ impl Daemon {
             db: Arc::clone(&self.db),
             process_manager: Arc::clone(&self.process_manager),
             pty_registry: Arc::clone(&self.pty_registry),
+            config: Arc::new(self.config.clone()),
             start_time: std::time::Instant::now(),
             shutdown_flag: std::sync::atomic::AtomicBool::new(false),
         });
@@ -353,6 +354,7 @@ mod tests {
             db: Arc::clone(&daemon.db),
             process_manager: Arc::clone(&daemon.process_manager),
             pty_registry: Arc::clone(&daemon.pty_registry),
+            config: Arc::new(HerdConfig::default()),
             start_time: Instant::now(),
             shutdown_flag: AtomicBool::new(false),
         });

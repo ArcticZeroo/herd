@@ -39,6 +39,7 @@ fn test_state() -> Arc<AppState> {
         db,
         process_manager,
         pty_registry,
+        config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
     })
@@ -146,6 +147,8 @@ async fn test_task_crud_via_grpc() {
             description: "Something is broken".into(),
             branch: "fix/bug-1".into(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap();
@@ -180,6 +183,8 @@ async fn test_task_crud_via_grpc() {
             description: "JWT tokens".into(),
             branch: String::new(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap();
@@ -213,6 +218,8 @@ async fn test_task_status_updates() {
             description: String::new(),
             branch: String::new(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap();

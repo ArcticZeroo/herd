@@ -360,6 +360,8 @@ impl ActionHandler {
                         description: Some(format!("Adopted from Copilot session {session_id}")),
                         branch: task_branch,
                         agent_command: None,
+                        worktree_path: Some(cwd.clone()),
+                        agent_session_id: Some(session_id.clone()),
                     };
                     let client = state.client.clone();
                     let tx = state.action_tx.clone();
@@ -367,7 +369,7 @@ impl ActionHandler {
                         match client.create_task(req).await {
                             Ok(task) => {
                                 let task_id = task.id;
-                                // Start the task (pending → active)
+                                // Start the task (pending → active, spawns agent with resume)
                                 if let Err(e) = client.set_task_status(task_id, herd_core::model::TaskStatus::Active).await {
                                     tracing::warn!("Adopted task created but failed to start: {e}");
                                     let _ = tx.send(Action::ShowError(format!("Adopted but failed to start: {e}")));

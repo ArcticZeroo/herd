@@ -44,11 +44,10 @@ async fn setup_test_server() -> (
         db,
         process_manager,
         pty_registry,
+        config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
     });
-
-    // Pick a random available port.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     drop(listener); // free the port so run_server can bind it
@@ -150,6 +149,8 @@ async fn test_full_task_lifecycle() {
             description: "Full description".into(),
             branch: "feature/x".into(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap()
@@ -233,7 +234,9 @@ async fn test_task_search() {
                 description: desc.into(),
                 branch: String::new(),
                 agent_config: None,
-            })
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
+        })
             .await
             .unwrap();
     }
@@ -320,6 +323,8 @@ async fn test_task_archival_flow() {
             description: "Will be archived".into(),
             branch: String::new(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap()
@@ -366,6 +371,7 @@ async fn test_task_archival_flow() {
         db: Arc::clone(&db),
         process_manager,
         pty_registry,
+        config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
     });
@@ -406,6 +412,8 @@ async fn test_task_archival_flow() {
             description: "Should survive archival in search".into(),
             branch: String::new(),
             agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
         })
         .await
         .unwrap()

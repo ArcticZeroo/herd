@@ -111,6 +111,18 @@ impl TaskService for TaskServiceImpl {
             .create_task(&req.project_id, &req.title, &req.description, branch)
             .map_err(|e| Status::internal(format!("db error: {e}")))?;
 
+        // Set worktree_path if provided (e.g., for adopted sessions)
+        if !req.worktree_path.is_empty() {
+            let _ = self.state.db.set_task_worktree_path(&row.id, &req.worktree_path);
+        }
+
+        // Set agent session ID if provided (for resumption of adopted sessions)
+        if !req.agent_session_id.is_empty() {
+            let _ = self.state.db.update_agent_session_id(&row.id, &req.agent_session_id);
+        }
+
+        // Re-fetch to get updated worktree_path
+        let row = self.get_task_or_not_found(&row.id)?;
         Ok(Response::new(self.enrich_task(row)))
     }
 
@@ -119,7 +131,7 @@ impl TaskService for TaskServiceImpl {
         request: Request<StartTaskRequest>,
     ) -> Result<Response<Task>, Status> {
         let id = &request.get_ref().id;
-        let _row = self.get_task_or_not_found(id)?;
+        let row = self.get_task_or_not_found(id)?;
 
         // Check if this task has an agent session ID for resumption
         let session_id = self
@@ -138,6 +150,39 @@ impl TaskService for TaskServiceImpl {
             .db
             .update_task_status(id, "active")
             .map_err(|e| Status::internal(format!("db error: {e}")))?;
+
+        // Spawn agent if not already running
+        if self.state.process_manager.get_status(id).is_none() {
+            if let Some(ref wt_path) = row.worktree_path {
+                // Resolve project config to get agent command, working_dir, etc.
+                let project_row = self.state.db.get_project(&row.project_id)
+                    .map_err(|e| Status::internal(format!("db error: {e}")))?;
+                if let Some(project_row) = project_row {
+                    if let Some(resolved) = self.state.config.resolve_project(&project_row.name) {
+                        let worktree = std::path::Path::new(wt_path);
+                        match self.state.process_manager.spawn_agent(
+                            id,
+                            &resolved,
+                            worktree,
+                            None,
+                            session_id.as_deref(),
+                        ).await {
+                            Ok(mp) => {
+                                tracing::info!(task_id = %id, pid = mp.pid, "agent spawned for task");
+                            }
+                            Err(e) => {
+                                tracing::warn!(task_id = %id, error = %e, "failed to spawn agent");
+                                // Don't fail the RPC — task is active, agent just didn't start
+                            }
+                        }
+                    } else {
+                        tracing::warn!(task_id = %id, project = %project_row.name, "no resolved config for project, cannot spawn agent");
+                    }
+                }
+            } else {
+                tracing::warn!(task_id = %id, "task has no worktree_path, cannot spawn agent");
+            }
+        }
 
         let row = self.get_task_or_not_found(id)?;
         Ok(Response::new(self.enrich_task(row)))

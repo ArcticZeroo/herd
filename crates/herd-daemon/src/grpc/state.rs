@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use herd_core::config::HerdConfig;
+
 use crate::agent::ProcessManager;
 use crate::db::Database;
 use crate::pty::PtyRegistry;
@@ -11,6 +13,7 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub process_manager: Arc<ProcessManager>,
     pub pty_registry: Arc<PtyRegistry>,
+    pub config: Arc<HerdConfig>,
     pub start_time: Instant,
     pub shutdown_flag: AtomicBool,
 }

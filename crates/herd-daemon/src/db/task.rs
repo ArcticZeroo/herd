@@ -167,6 +167,23 @@ impl Database {
         Ok(affected > 0)
     }
 
+    /// Set the worktree path for a task.
+    pub fn set_task_worktree_path(&self, id: &str, path: &str) -> Result<bool, HerdError> {
+        let conn = self.conn()?;
+        let affected = conn
+            .execute(
+                "UPDATE tasks SET worktree_path = ?1 WHERE id = ?2",
+                params![path, id],
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("set_task_worktree_path: {e}"),
+                })
+            })?;
+
+        Ok(affected > 0)
+    }
+
     /// Full-text search on tasks using FTS5.
     pub fn search_tasks(&self, query: &str, limit: i64) -> Result<Vec<TaskRow>, HerdError> {
         let conn = self.conn()?;

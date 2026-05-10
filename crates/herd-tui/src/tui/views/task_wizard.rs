@@ -607,6 +607,8 @@ fn submit_task(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
                 },
                 branch,
                 agent_command: None,
+                worktree_path: None,
+                agent_session_id: None,
             };
             let _ = action_tx.send(Action::CreateTask(req));
             let _ = action_tx.send(Action::PopView);
