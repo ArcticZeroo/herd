@@ -10,7 +10,7 @@ use herd_core::git_detect;
 
 pub async fn run_register(name: Option<&str>, path: Option<&str>) -> Result<()> {
     let raw_path = path.unwrap_or(".");
-    let abs_path = std::fs::canonicalize(raw_path)
+    let abs_path = dunce::canonicalize(raw_path)
         .with_context(|| format!("path '{}' not found", raw_path))?;
 
     // Detect git info

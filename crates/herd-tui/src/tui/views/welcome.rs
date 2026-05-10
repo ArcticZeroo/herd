@@ -295,7 +295,7 @@ impl WelcomeView {
         use herd_core::git_detect;
 
         // Resolve path
-        let abs_path = match std::fs::canonicalize(raw_path) {
+        let abs_path = match dunce::canonicalize(raw_path) {
             Ok(p) => p,
             Err(e) => {
                 self.message = Some((format!("Invalid path: {e}"), true));
@@ -494,7 +494,7 @@ impl WelcomeView {
         use herd_core::config::mutation::{add_project_to_config, find_duplicate_project};
         use herd_core::config::schema::{HerdConfig, ProjectConfig};
 
-        let abs_dest = match std::fs::canonicalize(dest_parent) {
+        let abs_dest = match dunce::canonicalize(dest_parent) {
             Ok(p) => p,
             Err(e) => {
                 self.message = Some((format!("Invalid path: {e}"), true));

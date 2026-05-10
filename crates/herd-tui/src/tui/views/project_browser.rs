@@ -377,7 +377,7 @@ impl ProjectBrowserView {
         use herd_core::config::schema::{HerdConfig, ProjectConfig};
         use herd_core::git_detect;
 
-        let abs_path = match std::fs::canonicalize(&raw_path) {
+        let abs_path = match dunce::canonicalize(&raw_path) {
             Ok(p) => p,
             Err(e) => {
                 self.message = Some((format!("Invalid path: {e}"), true));
