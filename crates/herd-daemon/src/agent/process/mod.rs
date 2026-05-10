@@ -149,7 +149,7 @@ impl ProcessManager {
             // Pass the initial prompt via -p flag (copilot CLI needs this
             // in non-interactive mode; stdin alone doesn't work).
             if !prompt.is_empty() {
-                full_args.push("-p".to_string());
+                full_args.push("-i".to_string());
                 full_args.push(prompt.to_string());
             }
         }
