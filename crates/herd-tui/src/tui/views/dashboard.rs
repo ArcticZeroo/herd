@@ -114,7 +114,7 @@ impl View for DashboardView {
                 let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
                 true
             }
-            (KeyModifiers::SHIFT, KeyCode::Char('R')) => {
+            (KeyModifiers::NONE, KeyCode::F(5)) => {
                 let _ = action_tx.send(Action::LoadDashboard);
                 true
             }
@@ -317,9 +317,9 @@ impl DashboardView {
             Span::styled("[x]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" delete  ", theme.dimmed()),
             Span::styled("[r]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("esume  ", theme.dimmed()),
-            Span::styled("[R]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("efresh  ", theme.dimmed()),
+            Span::styled(" adopt session  ", theme.dimmed()),
+            Span::styled("[F5]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" refresh  ", theme.dimmed()),
             Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" help  ", theme.dimmed()),
             Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
