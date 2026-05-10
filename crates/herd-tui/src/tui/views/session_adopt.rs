@@ -11,6 +11,7 @@ use herd_core::copilot_sessions::{self, CopilotSession};
 use crate::tui::actions::Action;
 use crate::tui::state::AppState;
 use crate::tui::theme::Theme;
+use crate::tui::utils::{centered_rect, truncate_str};
 
 use super::View;
 
@@ -57,7 +58,7 @@ impl SessionAdoptView {
         };
 
         if let Err(e) = copilot_sessions::validate_session_store_schema(&db_path) {
-            self.error = Some(e);
+            self.error = Some(e.to_string());
             return;
         }
 
@@ -436,39 +437,11 @@ impl View for SessionAdoptView {
     }
 }
 
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vert = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(vert[1])[1]
-}
-
 fn shorten_path(path: &str, max_len: usize) -> String {
     if path.len() <= max_len {
         path.to_string()
     } else {
         format!("...{}", &path[path.len() - (max_len - 3)..])
-    }
-}
-
-fn truncate_str(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..max_len - 1])
     }
 }
 

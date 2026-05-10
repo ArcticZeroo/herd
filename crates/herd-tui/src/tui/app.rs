@@ -112,7 +112,9 @@ impl App {
                     let tx = self.action_tx.clone();
                     tokio::spawn(async move {
                         if client.list_projects().await.is_err() {
-                            let _ = tx.send(Action::DaemonConnectionLost);
+                            if tx.send(Action::DaemonConnectionLost).is_err() {
+                                tracing::warn!("action channel closed");
+                            }
                         }
                     });
                 }

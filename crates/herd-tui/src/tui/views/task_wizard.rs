@@ -10,6 +10,7 @@ use crate::client::CreateTaskRequest;
 use crate::tui::actions::Action;
 use crate::tui::state::{AppState, WizardStep};
 use crate::tui::theme::Theme;
+use crate::tui::utils::centered_rect;
 
 use super::View;
 
@@ -614,24 +615,4 @@ fn submit_task(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
             let _ = action_tx.send(Action::PopView);
         }
     }
-}
-
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vert = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(vert[1])[1]
 }

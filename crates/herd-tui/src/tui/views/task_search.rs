@@ -9,11 +9,11 @@ use tokio::sync::mpsc;
 use herd_core::copilot_sessions::CopilotSession;
 
 use crate::tui::actions::Action;
-use crate::tui::state::app_state::SearchFilter;
+use crate::tui::state::SearchFilter;
 use crate::tui::state::AppState;
 use crate::tui::theme::Theme;
+use crate::tui::utils::{centered_rect, format_relative_time, truncate_str};
 
-use super::dashboard::format_session_relative_time;
 use super::View;
 
 /// An item in the unified search result list.
@@ -194,7 +194,7 @@ impl View for TaskSearchView {
                             .chars()
                             .take(35)
                             .collect();
-                        let relative_time = format_session_relative_time(&session.updated_at);
+                        let relative_time = format_relative_time(&session.updated_at);
 
                         list_items.push(ListItem::new(Line::from(vec![
                             Span::styled(format!("  {icon} "), style),
@@ -294,12 +294,7 @@ impl View for TaskSearchView {
                         }
                         SearchItem::Session(idx) => {
                             if let Some(session) = filtered_sessions.get(*idx) {
-                                let _ = action_tx.send(Action::AdoptSession {
-                                    session_id: session.id.clone(),
-                                    cwd: session.cwd.clone(),
-                                    summary: session.summary.clone(),
-                                    branch: session.branch.clone(),
-                                });
+                                let _ = action_tx.send(Action::adopt_session(session));
                             }
                         }
                     }
@@ -345,32 +340,4 @@ fn render_tab<'a>(label: &'a str, active: bool, theme: &Theme) -> Span<'a> {
     } else {
         Span::styled(format!("[{label}]"), theme.dimmed())
     }
-}
-
-fn truncate_str(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..max_len.saturating_sub(1)])
-    }
-}
-
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vert = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(vert[1])[1]
 }

@@ -10,6 +10,7 @@ use herd_core::model::{AgentStatus, TaskStatus};
 use crate::tui::actions::Action;
 use crate::tui::state::AppState;
 use crate::tui::theme::Theme;
+use crate::tui::utils::format_relative_time;
 
 use super::View;
 
@@ -91,12 +92,7 @@ impl View for DashboardView {
                         }
                         DashboardItem::UnmanagedSession(idx) => {
                             if let Some(session) = state.unmanaged_sessions.get(*idx) {
-                                let _ = action_tx.send(Action::AdoptSession {
-                                    session_id: session.id.clone(),
-                                    cwd: session.cwd.clone(),
-                                    summary: session.summary.clone(),
-                                    branch: session.branch.clone(),
-                                });
+                                let _ = action_tx.send(Action::adopt_session(session));
                             }
                         }
                     }
@@ -258,7 +254,7 @@ impl DashboardView {
                     .chars()
                     .take(35)
                     .collect();
-                let relative_time = format_session_relative_time(&session.updated_at);
+                let relative_time = format_relative_time(&session.updated_at);
 
                 items.push(ListItem::new(Line::from(vec![
                     Span::raw("    "),
@@ -380,7 +376,7 @@ impl DashboardView {
                         Line::from(vec![
                             Span::styled("  Updated:", theme.dimmed()),
                             Span::styled(
-                                format!(" {}", format_session_relative_time(&session.updated_at)),
+                                format!(" {}", format_relative_time(&session.updated_at)),
                                 ratatui::style::Style::default().fg(theme.fg),
                             ),
                         ]),
@@ -468,26 +464,4 @@ fn flatten_dashboard_items(state: &AppState) -> Vec<DashboardItem> {
         items.push(DashboardItem::UnmanagedSession(idx));
     }
     items
-}
-
-/// Format a timestamp string into a human-friendly relative time.
-pub fn format_session_relative_time(timestamp: &str) -> String {
-    let parsed = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%dT%H:%M:%S%.fZ")
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S"));
-    match parsed {
-        Ok(dt) => {
-            let updated = dt.and_utc();
-            let ago = chrono::Utc::now() - updated;
-            if ago.num_minutes() < 1 {
-                "just now".to_string()
-            } else if ago.num_minutes() < 60 {
-                format!("{}m ago", ago.num_minutes())
-            } else if ago.num_hours() < 24 {
-                format!("{}h ago", ago.num_hours())
-            } else {
-                format!("{}d ago", ago.num_days())
-            }
-        }
-        Err(_) => timestamp.to_string(),
-    }
 }

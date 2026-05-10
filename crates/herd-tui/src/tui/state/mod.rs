@@ -1,6 +1,10 @@
 pub mod app_state;
+pub mod branch_picker;
+pub mod search;
 
 pub use app_state::*;
+pub use branch_picker::*;
+pub use search::*;
 
 #[cfg(test)]
 mod tests {

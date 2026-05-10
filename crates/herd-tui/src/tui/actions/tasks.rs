@@ -1,0 +1,101 @@
+use herd_core::model::{TaskId, TaskStatus};
+
+use crate::client::CreateTaskRequest;
+use super::{Action, send_or_warn};
+use crate::tui::state::AppState;
+use crate::tui::views::{ViewId, ViewStack};
+
+pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
+    let client = state.client.clone();
+    let tx = state.action_tx.clone();
+    tokio::spawn(async move {
+        match client.create_task(req).await {
+            Ok(task) => {
+                let task_id = task.id;
+                // Start the task (transitions from pending → active, spawns agent)
+                if let Err(e) = client.set_task_status(task_id, TaskStatus::Active).await {
+                    tracing::warn!("Task created but failed to start: {e}");
+                    send_or_warn(&tx, Action::ShowError(format!("Task created but failed to start: {e}")));
+                }
+                send_or_warn(&tx, Action::LoadDashboard);
+                send_or_warn(&tx, Action::ShowNotification("Task created and started".into()));
+                // Auto-attach to the new task
+                send_or_warn(&tx, Action::AttachToTask(task_id));
+            }
+            Err(e) => {
+                send_or_warn(&tx, Action::ShowError(format!("Create failed: {e}")));
+            }
+        }
+    });
+}
+
+pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStatus) {
+    let client = state.client.clone();
+    let tx = state.action_tx.clone();
+    tokio::spawn(async move {
+        if let Err(e) = client.set_task_status(id, status).await {
+            send_or_warn(&tx, Action::ShowError(format!("Status update failed: {e}")));
+        } else {
+            send_or_warn(&tx, Action::LoadDashboard);
+        }
+    });
+}
+
+pub fn handle_delete_task(state: &mut AppState, id: TaskId) {
+    let client = state.client.clone();
+    let tx = state.action_tx.clone();
+    tokio::spawn(async move {
+        if let Err(e) = client.delete_task(id).await {
+            send_or_warn(&tx, Action::ShowError(format!("Delete failed: {e}")));
+        } else {
+            send_or_warn(&tx, Action::LoadDashboard);
+            send_or_warn(&tx, Action::ShowNotification("Task deleted".into()));
+        }
+    });
+}
+
+pub fn handle_attach_to_task(
+    state: &mut AppState,
+    view_stack: &mut ViewStack,
+    task_id: TaskId,
+) {
+    state.attached_task = Some(task_id);
+    view_stack.push(ViewId::AgentAttach);
+    let client = state.client.clone();
+    let tx = state.action_tx.clone();
+    tokio::spawn(async move {
+        let lines: Vec<String> = client.get_agent_output(task_id, 200).await.unwrap_or_default();
+        send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines });
+    });
+}
+
+pub fn handle_open_agent_terminal(state: &mut AppState, task_id: TaskId) {
+    let tx = state.action_tx.clone();
+    // Find the task to get worktree path and title
+    let task_info = state.tasks.iter().find(|t| t.id == task_id).map(|t| {
+        (t.name.clone(), t.branch.clone())
+    });
+    tokio::spawn(async move {
+        let herd_exe = match crate::terminal::herd_exe_path() {
+            Ok(p) => p,
+            Err(e) => {
+                send_or_warn(&tx, Action::ShowError(format!("Failed to find herd exe: {e}")));
+                return;
+            }
+        };
+        let herd_exe_str = herd_exe.to_string_lossy().to_string();
+        let (title, _branch) = task_info.unwrap_or_else(|| (task_id.to_string(), String::new()));
+        let endpoint = "http://127.0.0.1:50051";
+        if let Err(e) = crate::terminal::open_in_wt(
+            &task_id.to_string(),
+            ".",
+            &title,
+            &herd_exe_str,
+            endpoint,
+        ) {
+            send_or_warn(&tx, Action::ShowError(format!("Terminal open failed: {e}")));
+        } else {
+            send_or_warn(&tx, Action::ShowNotification("Opened in Windows Terminal".into()));
+        }
+    });
+}
