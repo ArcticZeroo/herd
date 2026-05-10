@@ -125,15 +125,29 @@ impl App {
                 }
             }
             (KeyModifiers::NONE, KeyCode::Char('1')) if !captures => {
-                self.switch_view_sync(ViewId::Dashboard);
+                if self.state.projects.is_empty() {
+                    self.switch_view_sync(ViewId::Welcome);
+                } else {
+                    self.switch_view_sync(ViewId::Dashboard);
+                }
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('2')) if !captures => {
-                self.switch_view_sync(ViewId::ProjectBrowser);
+                if self.state.projects.is_empty() {
+                    self.switch_view_sync(ViewId::Welcome);
+                } else {
+                    self.switch_view_sync(ViewId::ProjectBrowser);
+                }
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('/')) if !captures => {
-                self.push_view_sync(ViewId::TaskSearch);
+                if self.state.projects.is_empty() {
+                    let _ = self.action_tx.send(Action::ShowNotification(
+                        "Register a project first to search tasks".to_string(),
+                    ));
+                } else {
+                    self.push_view_sync(ViewId::TaskSearch);
+                }
                 true
             }
             // ? is Shift+/ on most keyboards
@@ -147,21 +161,29 @@ impl App {
             }
             // Arrow keys to switch between root views (Dashboard ↔ Projects)
             (KeyModifiers::NONE, KeyCode::Left) if !captures && !self.view_stack.can_pop() => {
-                match self.view_stack.active_id() {
-                    ViewId::ProjectBrowser => {
-                        self.switch_view_sync(ViewId::Dashboard);
-                        true
+                if self.state.projects.is_empty() {
+                    false
+                } else {
+                    match self.view_stack.active_id() {
+                        ViewId::ProjectBrowser => {
+                            self.switch_view_sync(ViewId::Dashboard);
+                            true
+                        }
+                        _ => false,
                     }
-                    _ => false,
                 }
             }
             (KeyModifiers::NONE, KeyCode::Right) if !captures && !self.view_stack.can_pop() => {
-                match self.view_stack.active_id() {
-                    ViewId::Dashboard => {
-                        self.switch_view_sync(ViewId::ProjectBrowser);
-                        true
+                if self.state.projects.is_empty() {
+                    false
+                } else {
+                    match self.view_stack.active_id() {
+                        ViewId::Dashboard => {
+                            self.switch_view_sync(ViewId::ProjectBrowser);
+                            true
+                        }
+                        _ => false,
                     }
-                    _ => false,
                 }
             }
             _ => false,
