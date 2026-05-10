@@ -16,6 +16,7 @@ use herd_proto::task_service_client::TaskServiceClient;
 use herd_proto::{
     CompleteTaskRequest, CreateProjectRequest, CreateTaskRequest, GetProjectRequest,
     ListProjectsRequest, ListTasksRequest, SearchTasksRequest, StartTaskRequest,
+    AddCheckoutRequest,
 };
 use tokio::sync::broadcast;
 use tonic::transport::Channel;
@@ -87,6 +88,7 @@ async fn test_full_project_lifecycle() {
             name: "lifecycle-proj".into(),
             repo_path: "/repos/lifecycle".into(),
             description: "Integration test project".into(),
+            ..Default::default()
         })
         .await
         .unwrap()

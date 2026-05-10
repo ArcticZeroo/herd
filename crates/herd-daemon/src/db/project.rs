@@ -34,12 +34,17 @@ impl Database {
         name: &str,
         repo_path: &str,
         description: &str,
+        remote_url: &str,
+        checkouts: &[String],
+        main_branch: &str,
     ) -> Result<ProjectRow, HerdError> {
         let id = uuid::Uuid::new_v4().to_string();
+        let checkouts_json = checkouts_to_json(checkouts);
+        let main_branch = if main_branch.is_empty() { "main" } else { main_branch };
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO projects (id, name, repo_path, description) VALUES (?1, ?2, ?3, ?4)",
-            params![id, name, repo_path, description],
+            "INSERT INTO projects (id, name, repo_path, description, remote_url, checkouts, main_branch) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, name, repo_path, description, remote_url, checkouts_json, main_branch],
         )
         .map_err(|e| {
             HerdError::Database(DatabaseError::QueryFailed {
@@ -47,38 +52,7 @@ impl Database {
             })
         })?;
 
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, repo_path, description, created_at, updated_at FROM projects WHERE id = ?1",
-            )
-            .map_err(|e| {
-                HerdError::Database(DatabaseError::QueryFailed {
-                    reason: format!("prepare get after insert: {e}"),
-                })
-            })?;
-
-        stmt.query_row(params![id], |row| {
-            Ok(ProjectRow {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                repo_path: row.get(2)?,
-                description: row.get(3)?,
-                created_at: row.get(4)?,
-                updated_at: row.get(5)?,
-            })
-        })
-        .optional()
-        .map_err(|e| {
-            HerdError::Database(DatabaseError::QueryFailed {
-                reason: format!("get after insert: {e}"),
-            })
-        })?
-        .ok_or_else(|| {
-            HerdError::Database(DatabaseError::NotFound {
-                entity: "project".into(),
-                id: id.clone(),
-            })
-        })
+        self.get_project_row(&conn, &id)
     }
 
     /// Fetch a project by its ID.
@@ -86,7 +60,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, repo_path, description, created_at, updated_at FROM projects WHERE id = ?1",
+                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects WHERE id = ?1",
             )
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
@@ -96,6 +70,7 @@ impl Database {
 
         let row = stmt
             .query_row(params![id], |row| {
+                let checkouts_str: String = row.get(7)?;
                 Ok(ProjectRow {
                     id: row.get(0)?,
                     name: row.get(1)?,
@@ -103,6 +78,9 @@ impl Database {
                     description: row.get(3)?,
                     created_at: row.get(4)?,
                     updated_at: row.get(5)?,
+                    remote_url: row.get(6)?,
+                    checkouts: parse_checkouts_json(&checkouts_str),
+                    main_branch: row.get(8)?,
                 })
             })
             .optional()
@@ -119,7 +97,7 @@ impl Database {
     pub fn list_projects(&self) -> Result<Vec<ProjectRow>, HerdError> {
         let conn = self.conn()?;
         let mut stmt = conn
-            .prepare("SELECT id, name, repo_path, description, created_at, updated_at FROM projects ORDER BY name")
+            .prepare("SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects ORDER BY name")
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
                     reason: format!("prepare list_projects: {e}"),
@@ -128,6 +106,7 @@ impl Database {
 
         let rows = stmt
             .query_map([], |row| {
+                let checkouts_str: String = row.get(7)?;
                 Ok(ProjectRow {
                     id: row.get(0)?,
                     name: row.get(1)?,
@@ -135,6 +114,9 @@ impl Database {
                     description: row.get(3)?,
                     created_at: row.get(4)?,
                     updated_at: row.get(5)?,
+                    remote_url: row.get(6)?,
+                    checkouts: parse_checkouts_json(&checkouts_str),
+                    main_branch: row.get(8)?,
                 })
             })
             .map_err(|e| {
@@ -150,6 +132,93 @@ impl Database {
             })?;
 
         Ok(rows)
+    }
+
+    /// Add a checkout path to an existing project. Returns the updated row.
+    pub fn add_project_checkout(&self, id: &str, checkout_path: &str) -> Result<ProjectRow, HerdError> {
+        let conn = self.conn()?;
+
+        // Get current checkouts
+        let current: String = conn
+            .query_row(
+                "SELECT checkouts FROM projects WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("get checkouts: {e}"),
+                })
+            })?
+            .ok_or_else(|| {
+                HerdError::Database(DatabaseError::NotFound {
+                    entity: "project".into(),
+                    id: id.to_string(),
+                })
+            })?;
+
+        let mut checkouts = parse_checkouts_json(&current);
+        if !checkouts.iter().any(|c| c == checkout_path) {
+            checkouts.push(checkout_path.to_string());
+        }
+        let new_json = checkouts_to_json(&checkouts);
+
+        conn.execute(
+            "UPDATE projects SET checkouts = ?1 WHERE id = ?2",
+            params![new_json, id],
+        )
+        .map_err(|e| {
+            HerdError::Database(DatabaseError::QueryFailed {
+                reason: format!("update checkouts: {e}"),
+            })
+        })?;
+
+        self.get_project_row(&conn, id)
+    }
+
+    /// Internal helper to fetch a project row using an existing connection.
+    fn get_project_row(
+        &self,
+        conn: &rusqlite::Connection,
+        id: &str,
+    ) -> Result<ProjectRow, HerdError> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects WHERE id = ?1",
+            )
+            .map_err(|e| {
+                HerdError::Database(DatabaseError::QueryFailed {
+                    reason: format!("prepare get_project_row: {e}"),
+                })
+            })?;
+
+        stmt.query_row(params![id], |row| {
+            let checkouts_str: String = row.get(7)?;
+            Ok(ProjectRow {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                repo_path: row.get(2)?,
+                description: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+                remote_url: row.get(6)?,
+                checkouts: parse_checkouts_json(&checkouts_str),
+                main_branch: row.get(8)?,
+            })
+        })
+        .optional()
+        .map_err(|e| {
+            HerdError::Database(DatabaseError::QueryFailed {
+                reason: format!("get_project_row: {e}"),
+            })
+        })?
+        .ok_or_else(|| {
+            HerdError::Database(DatabaseError::NotFound {
+                entity: "project".into(),
+                id: id.to_string(),
+            })
+        })
     }
 
     /// Delete a project by ID. Cascades to tasks, worktrees, etc.
@@ -174,10 +243,12 @@ mod tests {
     #[test]
     fn test_create_and_get_project() {
         let db = Database::in_memory().unwrap();
-        let p = db.create_project("test-proj", "/tmp/repo", "A test project").unwrap();
+        let p = db.create_project("test-proj", "/tmp/repo", "A test project", "", &[], "").unwrap();
         assert_eq!(p.name, "test-proj");
         assert_eq!(p.repo_path, "/tmp/repo");
         assert_eq!(p.description, "A test project");
+        assert_eq!(p.main_branch, "main");
+        assert!(p.checkouts.is_empty());
 
         let fetched = db.get_project(&p.id).unwrap().unwrap();
         assert_eq!(fetched.id, p.id);
@@ -185,10 +256,23 @@ mod tests {
     }
 
     #[test]
+    fn test_create_project_with_new_fields() {
+        let db = Database::in_memory().unwrap();
+        let checkouts = vec!["/path/a".to_string(), "/path/b".to_string()];
+        let p = db.create_project(
+            "full-proj", "/tmp/repo2", "desc",
+            "https://github.com/example/repo", &checkouts, "develop",
+        ).unwrap();
+        assert_eq!(p.remote_url, "https://github.com/example/repo");
+        assert_eq!(p.checkouts, checkouts);
+        assert_eq!(p.main_branch, "develop");
+    }
+
+    #[test]
     fn test_list_projects() {
         let db = Database::in_memory().unwrap();
-        db.create_project("alpha", "/repo/a", "").unwrap();
-        db.create_project("beta", "/repo/b", "").unwrap();
+        db.create_project("alpha", "/repo/a", "", "", &[], "").unwrap();
+        db.create_project("beta", "/repo/b", "", "", &[], "").unwrap();
 
         let projects = db.list_projects().unwrap();
         assert_eq!(projects.len(), 2);
@@ -200,7 +284,7 @@ mod tests {
     #[test]
     fn test_delete_project() {
         let db = Database::in_memory().unwrap();
-        let p = db.create_project("doomed", "/repo/doomed", "").unwrap();
+        let p = db.create_project("doomed", "/repo/doomed", "", "", &[], "").unwrap();
         assert!(db.delete_project(&p.id).unwrap());
         assert!(db.get_project(&p.id).unwrap().is_none());
     }
@@ -209,5 +293,29 @@ mod tests {
     fn test_delete_nonexistent_project() {
         let db = Database::in_memory().unwrap();
         assert!(!db.delete_project("no-such-id").unwrap());
+    }
+
+    #[test]
+    fn test_add_project_checkout() {
+        let db = Database::in_memory().unwrap();
+        let p = db.create_project("checkout-proj", "/repo/co", "", "", &[], "").unwrap();
+        assert!(p.checkouts.is_empty());
+
+        let updated = db.add_project_checkout(&p.id, "/checkout/one").unwrap();
+        assert_eq!(updated.checkouts, vec!["/checkout/one"]);
+
+        let updated = db.add_project_checkout(&p.id, "/checkout/two").unwrap();
+        assert_eq!(updated.checkouts, vec!["/checkout/one", "/checkout/two"]);
+
+        // Adding duplicate should not create a second entry
+        let updated = db.add_project_checkout(&p.id, "/checkout/one").unwrap();
+        assert_eq!(updated.checkouts, vec!["/checkout/one", "/checkout/two"]);
+    }
+
+    #[test]
+    fn test_add_checkout_nonexistent_project() {
+        let db = Database::in_memory().unwrap();
+        let result = db.add_project_checkout("no-such-id", "/path");
+        assert!(result.is_err());
     }
 }

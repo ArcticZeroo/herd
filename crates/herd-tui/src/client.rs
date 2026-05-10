@@ -212,6 +212,25 @@ impl DaemonClient {
                 name,
                 repo_path: path,
                 description: String::new(),
+                remote_url: String::new(),
+                checkouts: vec![],
+                main_branch: String::new(),
+            })
+            .await?;
+
+        Ok(proto_project_to_core(resp.into_inner()))
+    }
+
+    pub async fn add_checkout(&self, project_id: ProjectId, path: String) -> Result<Project> {
+        let mut client = self
+            .project_client
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not connected"))?;
+
+        let resp = client
+            .add_checkout(herd_proto::AddCheckoutRequest {
+                project_id: project_id.to_string(),
+                checkout_path: path,
             })
             .await?;
 
@@ -292,12 +311,16 @@ fn proto_project_to_core(p: herd_proto::Project) -> Project {
     Project {
         id: parse_uuid_or_new(&p.id),
         name: p.name,
-        remote_url: if p.repo_path.is_empty() {
-            None
+        remote_url: if p.remote_url.is_empty() {
+            if p.repo_path.is_empty() { None } else { Some(p.repo_path.clone()) }
         } else {
-            Some(p.repo_path.clone())
+            Some(p.remote_url)
         },
-        main_branch: "main".to_string(),
+        main_branch: if p.main_branch.is_empty() {
+            "main".to_string()
+        } else {
+            p.main_branch
+        },
         setup_commands: Vec::new(),
         agent_command: vec!["copilot".to_string()],
         working_dir: if p.repo_path.is_empty() {

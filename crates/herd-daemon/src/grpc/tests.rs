@@ -11,7 +11,7 @@ use herd_proto::{
     CreateProjectRequest, CreateTaskRequest, DeleteProjectRequest, GetProjectRequest,
     ListProjectsRequest, ListTasksRequest, GetTaskRequest, SearchTasksRequest,
     StartTaskRequest, PauseTaskRequest, CompleteTaskRequest,
-    GetAgentStatusRequest,
+    GetAgentStatusRequest, AddCheckoutRequest,
 };
 use tonic::transport::Server;
 
@@ -89,6 +89,7 @@ async fn test_project_crud_via_grpc() {
             name: "my-project".into(),
             repo_path: "/repo/test".into(),
             description: "A test project".into(),
+            ..Default::default()
         })
         .await
         .unwrap();
@@ -133,7 +134,7 @@ async fn test_project_crud_via_grpc() {
 async fn test_task_crud_via_grpc() {
     let state = test_state();
     // Create a project first via DB (to have a valid project_id).
-    let project = state.db.create_project("proj", "/repo", "").unwrap();
+    let project = state.db.create_project("proj", "/repo", "", "", &[], "").unwrap();
     let addr = spawn_test_server(state).await;
     let mut client = TaskServiceClient::connect(endpoint(addr)).await.unwrap();
 
@@ -200,7 +201,7 @@ async fn test_task_crud_via_grpc() {
 #[tokio::test]
 async fn test_task_status_updates() {
     let state = test_state();
-    let project = state.db.create_project("proj", "/repo", "").unwrap();
+    let project = state.db.create_project("proj", "/repo", "", "", &[], "").unwrap();
     let addr = spawn_test_server(state).await;
     let mut client = TaskServiceClient::connect(endpoint(addr)).await.unwrap();
 
@@ -283,4 +284,89 @@ async fn test_agent_status() {
     assert!(resp.is_err());
     let status = resp.unwrap_err();
     assert_eq!(status.code(), tonic::Code::NotFound);
+}
+
+#[tokio::test]
+async fn test_add_checkout_via_grpc() {
+    let state = test_state();
+    let addr = spawn_test_server(state).await;
+    let mut client = ProjectServiceClient::connect(endpoint(addr)).await.unwrap();
+
+    // Create a project
+    let project = client
+        .create_project(CreateProjectRequest {
+            name: "checkout-test".into(),
+            repo_path: "/repo/checkout".into(),
+            description: String::new(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert!(project.checkouts.is_empty());
+
+    // Add a checkout
+    let updated = client
+        .add_checkout(AddCheckoutRequest {
+            project_id: project.id.clone(),
+            checkout_path: "/local/checkout1".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(updated.checkouts, vec!["/local/checkout1"]);
+
+    // Add another checkout
+    let updated = client
+        .add_checkout(AddCheckoutRequest {
+            project_id: project.id.clone(),
+            checkout_path: "/local/checkout2".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(updated.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+
+    // Adding duplicate should be idempotent
+    let updated = client
+        .add_checkout(AddCheckoutRequest {
+            project_id: project.id.clone(),
+            checkout_path: "/local/checkout1".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(updated.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+
+    // Verify via get
+    let fetched = client
+        .get_project(GetProjectRequest {
+            id: project.id.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(fetched.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+}
+
+#[tokio::test]
+async fn test_add_checkout_nonexistent_project() {
+    let state = test_state();
+    let addr = spawn_test_server(state).await;
+    let mut client = ProjectServiceClient::connect(endpoint(addr)).await.unwrap();
+
+    let resp = client
+        .add_checkout(AddCheckoutRequest {
+            project_id: "nonexistent-id".into(),
+            checkout_path: "/path".into(),
+        })
+        .await;
+
+    assert!(resp.is_err());
+    assert_eq!(resp.unwrap_err().code(), tonic::Code::NotFound);
 }
