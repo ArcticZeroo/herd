@@ -19,7 +19,7 @@ pub struct DaemonConfig {
 impl Default for DaemonConfig {
     fn default() -> Self {
         Self {
-            endpoint: "http://[::1]:50051".to_string(),
+            endpoint: "http://127.0.0.1:50051".to_string(),
         }
     }
 }
@@ -45,6 +45,8 @@ impl DaemonClient {
 
     pub async fn connect(config: DaemonConfig) -> Result<Self> {
         let channel = tonic::transport::Channel::from_shared(config.endpoint.clone())?
+            .connect_timeout(std::time::Duration::from_secs(2))
+            .timeout(std::time::Duration::from_secs(5))
             .connect_lazy();
 
         let project_client = ProjectServiceClient::new(channel.clone());

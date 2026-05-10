@@ -82,7 +82,7 @@ mod tests {
             r"C:\projects\myrepo",
             "Fix login bug",
             r"C:\bin\herd.exe",
-            "http://[::1]:50051",
+            "http://127.0.0.1:50051",
         );
 
         assert_eq!(args[0], "--title");
@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(args[12], "attach");
         assert_eq!(args[13], "task-123");
         assert_eq!(args[14], "--endpoint");
-        assert_eq!(args[15], "http://[::1]:50051");
+        assert_eq!(args[15], "http://127.0.0.1:50051");
     }
 
     #[test]

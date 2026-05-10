@@ -73,9 +73,14 @@ impl ActionHandler {
                 let client = state.client.clone();
                 let tx = state.action_tx.clone();
                 tokio::spawn(async move {
-                    let projects: Vec<Project> = client.list_projects().await.unwrap_or_default();
-                    let tasks: Vec<Task> = client.list_tasks(None).await.unwrap_or_default();
-                    let _ = tx.send(Action::DashboardLoaded { projects, tasks });
+                    let (projects, tasks) = tokio::join!(
+                        client.list_projects(),
+                        client.list_tasks(None),
+                    );
+                    let _ = tx.send(Action::DashboardLoaded {
+                        projects: projects.unwrap_or_default(),
+                        tasks: tasks.unwrap_or_default(),
+                    });
                 });
             }
             Action::LoadProjects => {
@@ -174,7 +179,7 @@ impl ActionHandler {
                     };
                     let herd_exe_str = herd_exe.to_string_lossy().to_string();
                     let (title, _branch) = task_info.unwrap_or_else(|| (task_id.to_string(), String::new()));
-                    let endpoint = "http://[::1]:50051";
+                    let endpoint = "http://127.0.0.1:50051";
                     if let Err(e) = crate::terminal::open_in_wt(
                         &task_id.to_string(),
                         ".",

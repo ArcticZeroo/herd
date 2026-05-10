@@ -22,7 +22,7 @@ struct Cli {
     command: Option<Commands>,
 
     /// Daemon gRPC endpoint
-    #[arg(short, long, default_value = "http://[::1]:50051")]
+    #[arg(short, long, default_value = "http://127.0.0.1:50051")]
     endpoint: String,
 }
 
@@ -181,7 +181,7 @@ mod tests {
     fn test_cli_parsing_no_args() {
         let cli = Cli::parse_from(["herd"]);
         assert!(cli.command.is_none());
-        assert_eq!(cli.endpoint, "http://[::1]:50051");
+        assert_eq!(cli.endpoint, "http://127.0.0.1:50051");
     }
 
     #[test]
