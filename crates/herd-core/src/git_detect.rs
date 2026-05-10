@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -112,6 +113,99 @@ pub fn git_detect_repo_name(path: &Path) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct GitWorktree {
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub is_bare: bool,
+    pub is_detached: bool,
+}
+
+/// List all worktrees for the git repo at `path`.
+/// Runs `git worktree list --porcelain` and parses the output.
+pub fn git_detect_worktrees(path: &Path) -> Vec<GitWorktree> {
+    let output = match Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(path)
+        .output()
+    {
+        Ok(o) if o.status.success() => o,
+        _ => return vec![],
+    };
+
+    let stdout = match String::from_utf8(output.stdout) {
+        Ok(s) => s,
+        Err(_) => return vec![],
+    };
+
+    parse_worktree_porcelain(&stdout)
+}
+
+/// Parse the porcelain output of `git worktree list --porcelain`.
+fn parse_worktree_porcelain(output: &str) -> Vec<GitWorktree> {
+    let mut worktrees = Vec::new();
+    let mut current_path: Option<PathBuf> = None;
+    let mut branch: Option<String> = None;
+    let mut is_bare = false;
+    let mut is_detached = false;
+
+    for line in output.lines() {
+        if line.is_empty() {
+            // End of a worktree block
+            if let Some(path) = current_path.take() {
+                worktrees.push(GitWorktree {
+                    path,
+                    branch: branch.take(),
+                    is_bare,
+                    is_detached,
+                });
+            }
+            branch = None;
+            is_bare = false;
+            is_detached = false;
+        } else if let Some(rest) = line.strip_prefix("worktree ") {
+            current_path = Some(PathBuf::from(rest));
+        } else if let Some(rest) = line.strip_prefix("branch ") {
+            branch = Some(
+                rest.strip_prefix("refs/heads/")
+                    .unwrap_or(rest)
+                    .to_string(),
+            );
+        } else if line == "bare" {
+            is_bare = true;
+        } else if line == "detached" {
+            is_detached = true;
+        }
+    }
+
+    // Handle last block if file doesn't end with blank line
+    if let Some(path) = current_path.take() {
+        worktrees.push(GitWorktree {
+            path,
+            branch: branch.take(),
+            is_bare,
+            is_detached,
+        });
+    }
+
+    worktrees
+}
+
+/// Detect worktrees grouped by project git roots.
+/// Returns a map from project name to detected worktrees.
+pub fn detect_worktrees_for_roots(git_roots: &[PathBuf]) -> HashMap<String, Vec<GitWorktree>> {
+    let mut map = HashMap::new();
+    for root in git_roots {
+        if let Some(name) = root.file_name().and_then(|n| n.to_str()) {
+            let wts = git_detect_worktrees(root);
+            if !wts.is_empty() {
+                map.insert(name.to_string(), wts);
+            }
+        }
+    }
+    map
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,11 +298,79 @@ mod tests {
     }
 
     #[test]
+    fn test_repo_name_from_url_trailing_slash() {
+        // Trailing slash results in empty last component, so None
+        assert_eq!(repo_name_from_url("https://github.com/user/repo/"), None);
+    }
+
+    #[test]
+    fn test_repo_name_from_url_empty() {
+        assert_eq!(repo_name_from_url(""), None);
+    }
+
+    #[test]
+    fn test_repo_name_from_url_ssh_colon_style() {
+        assert_eq!(repo_name_from_url("git@github.com:user/repo.git"), Some("repo".into()));
+    }
+
+    #[test]
     fn test_non_git_dir_returns_none() {
         let tmp = tempdir().unwrap();
         assert!(!is_git_repo(tmp.path()));
         assert!(git_repo_root(tmp.path()).is_none());
         assert!(git_detect_remote(tmp.path()).is_none());
         assert!(git_detect_main_branch(tmp.path()).is_none());
+    }
+
+    #[test]
+    fn test_detect_worktrees_single() {
+        let tmp = tempdir().unwrap();
+        init_repo(tmp.path());
+        let wts = git_detect_worktrees(tmp.path());
+        assert_eq!(wts.len(), 1);
+        assert!(!wts[0].is_bare);
+        assert!(!wts[0].is_detached);
+    }
+
+    #[test]
+    fn test_detect_worktrees_multiple() {
+        let tmp = tempdir().unwrap();
+        init_repo(tmp.path());
+        // Create a branch for the worktree
+        git(tmp.path(), &["branch", "feature-x"]);
+        let wt_path = tmp.path().join("wt-feature");
+        git(
+            tmp.path(),
+            &[
+                "worktree",
+                "add",
+                wt_path.to_str().unwrap(),
+                "feature-x",
+            ],
+        );
+        let wts = git_detect_worktrees(tmp.path());
+        assert_eq!(wts.len(), 2);
+        // One should be feature-x
+        let feature_wt = wts.iter().find(|w| w.branch.as_deref() == Some("feature-x"));
+        assert!(feature_wt.is_some(), "should find feature-x worktree");
+    }
+
+    #[test]
+    fn test_detect_worktrees_non_git() {
+        let tmp = tempdir().unwrap();
+        let wts = git_detect_worktrees(tmp.path());
+        assert!(wts.is_empty());
+    }
+
+    #[test]
+    fn test_detect_worktrees_branch_parsing() {
+        let input = "worktree /path/to/main\nHEAD abc123\nbranch refs/heads/main\n\nworktree /path/to/feature\nHEAD def456\nbranch refs/heads/feature-branch\n\nworktree /path/to/detached\nHEAD 789abc\ndetached\n\n";
+        let wts = parse_worktree_porcelain(input);
+        assert_eq!(wts.len(), 3);
+        assert_eq!(wts[0].branch.as_deref(), Some("main"));
+        assert_eq!(wts[1].branch.as_deref(), Some("feature-branch"));
+        assert!(wts[2].branch.is_none());
+        assert!(wts[2].is_detached);
+        assert!(!wts[0].is_bare);
     }
 }

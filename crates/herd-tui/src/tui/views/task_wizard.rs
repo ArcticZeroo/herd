@@ -27,11 +27,11 @@ impl View for TaskWizardView {
             .constraints([Constraint::Length(3), Constraint::Min(5), Constraint::Length(1)])
             .split(panel);
 
+        // Step indicator
         let steps = [
             WizardStep::SelectProject,
-            WizardStep::ConfigureBranch,
-            WizardStep::TaskDetails,
-            WizardStep::Confirm,
+            WizardStep::BranchName,
+            WizardStep::InitialPrompt,
         ];
         let step_spans: Vec<Span> = steps
             .iter()
@@ -48,7 +48,7 @@ impl View for TaskWizardView {
                 };
                 vec![
                     Span::styled(format!(" {}. {} ", i + 1, s.title()), style),
-                    Span::raw(if i < 3 { " → " } else { "" }),
+                    Span::raw(if i < 2 { " → " } else { "" }),
                 ]
             })
             .collect();
@@ -74,23 +74,13 @@ impl View for TaskWizardView {
                         Line::from(""),
                         Line::from(Span::styled(
                             "  No projects registered yet.",
-                            ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                            ratatui::style::Style::default()
+                                .fg(theme.accent)
+                                .add_modifier(Modifier::BOLD),
                         )),
                         Line::from(""),
                         Line::from(Span::styled(
-                            "  Register a project first:",
-                            theme.dimmed(),
-                        )),
-                        Line::from(Span::styled(
-                            "    1. Press Esc to go back",
-                            theme.dimmed(),
-                        )),
-                        Line::from(Span::styled(
-                            "    2. Switch to Projects view (press 2)",
-                            theme.dimmed(),
-                        )),
-                        Line::from(Span::styled(
-                            "    3. Press 'n' to add a new project",
+                            "  Press Esc, go to Projects (2), and add one first.",
                             theme.dimmed(),
                         )),
                     ];
@@ -111,7 +101,10 @@ impl View for TaskWizardView {
                                 Span::styled(format!("  {icon} "), style),
                                 Span::styled(&p.name, style.add_modifier(Modifier::BOLD)),
                                 Span::styled(
-                                    format!("  {}", p.remote_url.as_deref().unwrap_or("(local)")),
+                                    format!(
+                                        "  {}",
+                                        p.remote_url.as_deref().unwrap_or("(local)")
+                                    ),
                                     style.fg(theme.fg_dim),
                                 ),
                             ]))
@@ -120,7 +113,7 @@ impl View for TaskWizardView {
                     frame.render_widget(List::new(items).block(content_block), chunks[1]);
                 }
             }
-            WizardStep::ConfigureBranch => {
+            WizardStep::BranchName => {
                 let content = vec![
                     Line::from(""),
                     Line::from(vec![
@@ -138,47 +131,17 @@ impl View for TaskWizardView {
                         "  A git worktree will be created for this branch.",
                         theme.dimmed(),
                     )),
+                    Line::from(Span::styled(
+                        "  This is also used as the task name.",
+                        theme.dimmed(),
+                    )),
                 ];
                 frame.render_widget(
                     Paragraph::new(content).block(content_block),
                     chunks[1],
                 );
             }
-            WizardStep::TaskDetails => {
-                let content = vec![
-                    Line::from(""),
-                    Line::from(vec![
-                        Span::styled("  Task name:     ", theme.dimmed()),
-                        Span::styled(
-                            &state.task_wizard.task_name,
-                            ratatui::style::Style::default().fg(theme.fg),
-                        ),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Description:   ", theme.dimmed()),
-                        Span::styled(
-                            &state.task_wizard.description,
-                            ratatui::style::Style::default().fg(theme.fg),
-                        ),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Agent command: ", theme.dimmed()),
-                        Span::styled(
-                            if state.task_wizard.agent_command.is_empty() {
-                                "(default)"
-                            } else {
-                                &state.task_wizard.agent_command
-                            },
-                            ratatui::style::Style::default().fg(theme.fg_dim),
-                        ),
-                    ]),
-                ];
-                frame.render_widget(
-                    Paragraph::new(content).block(content_block),
-                    chunks[1],
-                );
-            }
-            WizardStep::Confirm => {
+            WizardStep::InitialPrompt => {
                 let project_name = state
                     .task_wizard
                     .selected_project
@@ -186,25 +149,51 @@ impl View for TaskWizardView {
                     .map(|p| p.name.as_str())
                     .unwrap_or("?");
 
+                let prompt_display = if state.task_wizard.initial_prompt.is_empty() {
+                    "(none — press Enter to create without a prompt)"
+                } else {
+                    &state.task_wizard.initial_prompt
+                };
+
                 let content = vec![
                     Line::from(""),
-                    Line::from(Span::styled("  Summary:", ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))),
+                    Line::from(Span::styled(
+                        "  Optional: give the agent an initial prompt.",
+                        theme.dimmed(),
+                    )),
+                    Line::from(Span::styled(
+                        "  This will be passed with -i <prompt> on startup.",
+                        theme.dimmed(),
+                    )),
                     Line::from(""),
                     Line::from(vec![
-                        Span::styled("  Project:  ", theme.dimmed()),
-                        Span::styled(project_name, ratatui::style::Style::default().fg(theme.fg)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Branch:   ", theme.dimmed()),
-                        Span::styled(&state.task_wizard.branch_name, ratatui::style::Style::default().fg(theme.accent)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("  Name:     ", theme.dimmed()),
-                        Span::styled(&state.task_wizard.task_name, ratatui::style::Style::default().fg(theme.fg)),
+                        Span::styled("  Prompt: ", theme.dimmed()),
+                        Span::styled(
+                            prompt_display,
+                            ratatui::style::Style::default().fg(theme.fg),
+                        ),
+                        Span::styled("▎", ratatui::style::Style::default().fg(theme.accent)),
                     ]),
                     Line::from(""),
                     Line::from(Span::styled(
-                        "  Press Enter to create, Esc to cancel.",
+                        "  ─────────────────────────────────",
+                        theme.dimmed(),
+                    )),
+                    Line::from(Span::styled("  Summary:", ratatui::style::Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))),
+                    Line::from(vec![
+                        Span::styled("    Project: ", theme.dimmed()),
+                        Span::styled(project_name, ratatui::style::Style::default().fg(theme.fg)),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("    Branch:  ", theme.dimmed()),
+                        Span::styled(
+                            &state.task_wizard.branch_name,
+                            ratatui::style::Style::default().fg(theme.accent),
+                        ),
+                    ]),
+                    Line::from(""),
+                    Line::from(Span::styled(
+                        "  Press Enter to create task.",
                         ratatui::style::Style::default().fg(theme.status_active),
                     )),
                 ];
@@ -215,14 +204,29 @@ impl View for TaskWizardView {
             }
         }
 
-        let hints = Line::from(vec![
-            Span::styled(" [Tab]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" next  ", theme.dimmed()),
-            Span::styled("[Shift+Tab]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" prev  ", theme.dimmed()),
-            Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" cancel", theme.dimmed()),
-        ]);
+        // Hint bar
+        let hints = match step {
+            WizardStep::SelectProject => Line::from(vec![
+                Span::styled(" [↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" select  ", theme.dimmed()),
+                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" next  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" cancel", theme.dimmed()),
+            ]),
+            WizardStep::BranchName => Line::from(vec![
+                Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" next  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back", theme.dimmed()),
+            ]),
+            WizardStep::InitialPrompt => Line::from(vec![
+                Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" create task  ", theme.dimmed()),
+                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" back", theme.dimmed()),
+            ]),
+        };
         frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
     }
 
@@ -235,56 +239,17 @@ impl View for TaskWizardView {
         let step = state.task_wizard.step;
 
         match (key.modifiers, key.code) {
-            (KeyModifiers::NONE, KeyCode::Tab) => {
-                if let Some(next) = step.next() {
-                    state.task_wizard.step = next;
-                }
-                true
-            }
-            (KeyModifiers::SHIFT, KeyCode::BackTab) => {
+            // Esc: go back one step, or cancel from first step
+            (KeyModifiers::NONE, KeyCode::Esc) => {
                 if let Some(prev) = step.prev() {
                     state.task_wizard.step = prev;
+                } else {
+                    let _ = action_tx.send(Action::PopView);
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Enter) => {
-                match step {
-                    WizardStep::SelectProject => {
-                        if state.task_wizard.selected_project.is_some() {
-                            state.task_wizard.step = WizardStep::ConfigureBranch;
-                        }
-                    }
-                    WizardStep::Confirm => {
-                        if let Some(idx) = state.task_wizard.selected_project {
-                            if let Some(project) = state.projects.get(idx) {
-                                let req = CreateTaskRequest {
-                                    project_id: project.id,
-                                    name: state.task_wizard.task_name.clone(),
-                                    description: if state.task_wizard.description.is_empty() {
-                                        None
-                                    } else {
-                                        Some(state.task_wizard.description.clone())
-                                    },
-                                    branch: state.task_wizard.branch_name.clone(),
-                                    agent_command: if state.task_wizard.agent_command.is_empty() {
-                                        None
-                                    } else {
-                                        Some(state.task_wizard.agent_command.clone())
-                                    },
-                                };
-                                let _ = action_tx.send(Action::CreateTask(req));
-                                let _ = action_tx.send(Action::PopView);
-                            }
-                        }
-                    }
-                    _ => {
-                        if let Some(next) = step.next() {
-                            state.task_wizard.step = next;
-                        }
-                    }
-                }
-                true
-            }
+
+            // Project selection: up/down
             (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down)
                 if step == WizardStep::SelectProject =>
             {
@@ -300,22 +265,73 @@ impl View for TaskWizardView {
                 state.task_wizard.selected_project = Some(current.saturating_sub(1));
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char(c)) => {
+
+            // Enter: advance or create
+            (KeyModifiers::NONE, KeyCode::Enter) => {
                 match step {
-                    WizardStep::ConfigureBranch => state.task_wizard.branch_name.push(c),
-                    WizardStep::TaskDetails => state.task_wizard.task_name.push(c),
-                    _ => return false,
+                    WizardStep::SelectProject => {
+                        if state.task_wizard.selected_project.is_some()
+                            && !state.projects.is_empty()
+                        {
+                            state.task_wizard.step = WizardStep::BranchName;
+                        }
+                    }
+                    WizardStep::BranchName => {
+                        if !state.task_wizard.branch_name.trim().is_empty() {
+                            state.task_wizard.step = WizardStep::InitialPrompt;
+                        }
+                    }
+                    WizardStep::InitialPrompt => {
+                        // Create the task
+                        if let Some(idx) = state.task_wizard.selected_project {
+                            if let Some(project) = state.projects.get(idx) {
+                                let branch = state.task_wizard.branch_name.trim().to_string();
+                                let req = CreateTaskRequest {
+                                    project_id: project.id,
+                                    name: branch.clone(),
+                                    description: if state.task_wizard.initial_prompt.is_empty() {
+                                        None
+                                    } else {
+                                        Some(state.task_wizard.initial_prompt.clone())
+                                    },
+                                    branch,
+                                    agent_command: None,
+                                };
+                                let _ = action_tx.send(Action::CreateTask(req));
+                                let _ = action_tx.send(Action::PopView);
+                            }
+                        }
+                    }
                 }
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Backspace) => {
-                match step {
-                    WizardStep::ConfigureBranch => { state.task_wizard.branch_name.pop(); }
-                    WizardStep::TaskDetails => { state.task_wizard.task_name.pop(); }
-                    _ => return false,
-                }
+
+            // Text input for branch name
+            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(c))
+                if step == WizardStep::BranchName =>
+            {
+                // Auto-sanitize: replace spaces with dashes for branch names
+                let c = if c == ' ' { '-' } else { c };
+                state.task_wizard.branch_name.push(c);
                 true
             }
+            (KeyModifiers::NONE, KeyCode::Backspace) if step == WizardStep::BranchName => {
+                state.task_wizard.branch_name.pop();
+                true
+            }
+
+            // Text input for initial prompt
+            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(c))
+                if step == WizardStep::InitialPrompt =>
+            {
+                state.task_wizard.initial_prompt.push(c);
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Backspace) if step == WizardStep::InitialPrompt => {
+                state.task_wizard.initial_prompt.pop();
+                true
+            }
+
             _ => false,
         }
     }
@@ -326,6 +342,13 @@ impl View for TaskWizardView {
 
     fn on_enter(&mut self, state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) {
         state.task_wizard = Default::default();
+        // Auto-select first project if there's only one
+        if state.projects.len() == 1 {
+            state.task_wizard.selected_project = Some(0);
+        } else if !state.projects.is_empty() {
+            // Pre-highlight first project so Enter works immediately
+            state.task_wizard.selected_project = Some(0);
+        }
         let _ = action_tx.send(Action::LoadProjects);
     }
 }

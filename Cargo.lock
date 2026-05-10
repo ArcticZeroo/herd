@@ -698,6 +698,7 @@ dependencies = [
  "chrono",
  "directories",
  "dunce",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

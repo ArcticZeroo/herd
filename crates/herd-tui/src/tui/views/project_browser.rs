@@ -185,6 +185,15 @@ impl View for ProjectBrowserView {
                 let idx = state.project_browser.selected_project;
                 let expanded = state.project_browser.expanded.entry(idx).or_insert(false);
                 *expanded = !*expanded;
+                // Lazily detect git worktrees on first expand
+                if *expanded && !state.project_browser.git_worktrees.contains_key(&idx) {
+                    if let Some(project) = state.projects.get(idx) {
+                        if let Some(ref working_dir) = project.working_dir {
+                            let wts = herd_core::git_detect::git_detect_worktrees(working_dir);
+                            state.project_browser.git_worktrees.insert(idx, wts);
+                        }
+                    }
+                }
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('t')) => {
@@ -207,6 +216,10 @@ impl View for ProjectBrowserView {
                     self.picker = Some(DirPicker::new(""));
                     self.message = None;
                 }
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Char('r')) => {
+                let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
                 true
             }
             _ => false,
@@ -253,18 +266,55 @@ impl ProjectBrowserView {
             ])));
 
             if expanded {
+                // Show worktrees if cached
+                if let Some(wts) = state.project_browser.git_worktrees.get(&i) {
+                    if wts.len() > 1 {
+                        for wt in wts {
+                            let branch_label = wt
+                                .branch
+                                .as_deref()
+                                .unwrap_or(if wt.is_detached { "(detached)" } else { "(bare)" });
+                            let path_display = wt.path.display();
+                            items.push(ListItem::new(Line::from(vec![
+                                Span::raw("    ├─ 🌿 "),
+                                Span::styled(
+                                    format!("{branch_label} "),
+                                    ratatui::style::Style::default()
+                                        .fg(theme.accent),
+                                ),
+                                Span::styled(
+                                    format!("({path_display})"),
+                                    theme.dimmed(),
+                                ),
+                            ])));
+                        }
+                    }
+                }
+
+                let has_worktrees = state
+                    .project_browser
+                    .git_worktrees
+                    .get(&i)
+                    .is_some_and(|wts| wts.len() > 1);
+
                 let project_tasks: Vec<_> = state
                     .tasks
                     .iter()
                     .filter(|t| t.project_id == project.id)
                     .collect();
 
-                if project_tasks.is_empty() {
+                if project_tasks.is_empty() && !has_worktrees {
                     items.push(ListItem::new(Line::from(vec![
                         Span::raw("    "),
                         Span::styled("No tasks", theme.dimmed()),
                     ])));
                 } else {
+                    if has_worktrees && !project_tasks.is_empty() {
+                        items.push(ListItem::new(Line::from(vec![
+                            Span::raw("    "),
+                            Span::styled("tasks:", theme.dimmed()),
+                        ])));
+                    }
                     for task in &project_tasks {
                         let status_icon = match task.status {
                             herd_core::model::TaskStatus::Active => "●",
@@ -273,8 +323,9 @@ impl ProjectBrowserView {
                             herd_core::model::TaskStatus::Failed => "✗",
                             _ => "◌",
                         };
+                        let prefix = if has_worktrees { "    │  ├─ " } else { "    ├─ " };
                         items.push(ListItem::new(Line::from(vec![
-                            Span::raw("    ├─ "),
+                            Span::raw(prefix),
                             Span::styled(
                                 format!("{:<12}", task.branch),
                                 ratatui::style::Style::default().fg(theme.fg),
@@ -392,6 +443,13 @@ impl ProjectBrowserView {
 
                 match add_project_to_config(&config_path, &project) {
                     Ok(()) => {
+                        let worktrees = git_detect::git_detect_worktrees(&abs_path);
+                        if worktrees.len() > 1 {
+                            let wt_count = worktrees.len() - 1;
+                            let _ = action_tx.send(Action::ShowNotification(
+                                format!("Found {wt_count} existing worktree(s)"),
+                            ));
+                        }
                         let _ = action_tx.send(Action::RegisterProject {
                             name: project_name,
                             path: abs_path.to_string_lossy().to_string(),
@@ -437,5 +495,29 @@ impl ProjectBrowserView {
             }
             BrowserMode::Normal => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_mode_is_normal() {
+        let view = ProjectBrowserView::default();
+        assert_eq!(view.mode, BrowserMode::Normal);
+    }
+
+    #[test]
+    fn test_captures_input_false_without_picker() {
+        let view = ProjectBrowserView::default();
+        assert!(!view.captures_input());
+    }
+
+    #[test]
+    fn test_captures_input_true_with_picker() {
+        let mut view = ProjectBrowserView::default();
+        view.picker = Some(DirPicker::new(""));
+        assert!(view.captures_input());
     }
 }

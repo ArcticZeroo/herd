@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 use crate::client::DaemonEvent;
 use crate::client::DaemonClient;
+use herd_core::git_detect::GitWorktree;
 use herd_core::model::{Project, Task, TaskId, TaskStatus, Worktree};
 
 use crate::tui::actions::Action;
@@ -113,6 +114,8 @@ pub struct DashboardState {
 pub struct ProjectBrowserState {
     pub selected_project: usize,
     pub expanded: HashMap<usize, bool>,
+    /// Cached git worktrees keyed by project index.
+    pub git_worktrees: HashMap<usize, Vec<GitWorktree>>,
 }
 
 #[derive(Debug, Default)]
@@ -125,48 +128,41 @@ pub struct TaskSearchState {
 #[derive(Debug, Default)]
 pub struct TaskWizardState {
     pub step: WizardStep,
-    pub project_query: String,
     pub selected_project: Option<usize>,
     pub branch_name: String,
-    pub task_name: String,
-    pub description: String,
-    pub agent_command: String,
+    pub initial_prompt: String,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WizardStep {
     #[default]
     SelectProject,
-    ConfigureBranch,
-    TaskDetails,
-    Confirm,
+    BranchName,
+    InitialPrompt,
 }
 
 impl WizardStep {
     pub fn next(self) -> Option<Self> {
         match self {
-            Self::SelectProject => Some(Self::ConfigureBranch),
-            Self::ConfigureBranch => Some(Self::TaskDetails),
-            Self::TaskDetails => Some(Self::Confirm),
-            Self::Confirm => None,
+            Self::SelectProject => Some(Self::BranchName),
+            Self::BranchName => Some(Self::InitialPrompt),
+            Self::InitialPrompt => None,
         }
     }
 
     pub fn prev(self) -> Option<Self> {
         match self {
             Self::SelectProject => None,
-            Self::ConfigureBranch => Some(Self::SelectProject),
-            Self::TaskDetails => Some(Self::ConfigureBranch),
-            Self::Confirm => Some(Self::TaskDetails),
+            Self::BranchName => Some(Self::SelectProject),
+            Self::InitialPrompt => Some(Self::BranchName),
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
             Self::SelectProject => "Select Project",
-            Self::ConfigureBranch => "Configure Branch",
-            Self::TaskDetails => "Task Details",
-            Self::Confirm => "Confirm & Create",
+            Self::BranchName => "Branch Name",
+            Self::InitialPrompt => "Initial Prompt",
         }
     }
 }

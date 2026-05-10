@@ -1,5 +1,6 @@
 pub mod dashboard;
 pub mod project_browser;
+pub mod session_adopt;
 pub mod task_search;
 pub mod agent_attach;
 pub mod task_wizard;
@@ -23,6 +24,7 @@ pub enum ViewId {
     Dashboard,
     ProjectBrowser,
     TaskSearch,
+    SessionAdopt,
     AgentAttach,
     TaskWizard,
     Help,
@@ -109,6 +111,7 @@ impl ViewStack {
             ViewId::Dashboard => Box::new(dashboard::DashboardView::default()),
             ViewId::ProjectBrowser => Box::new(project_browser::ProjectBrowserView::default()),
             ViewId::TaskSearch => Box::new(task_search::TaskSearchView::default()),
+            ViewId::SessionAdopt => Box::new(session_adopt::SessionAdoptView::default()),
             ViewId::AgentAttach => Box::new(agent_attach::AgentAttachView::default()),
             ViewId::TaskWizard => Box::new(task_wizard::TaskWizardView::default()),
             ViewId::Help => Box::new(help::HelpView::default()),

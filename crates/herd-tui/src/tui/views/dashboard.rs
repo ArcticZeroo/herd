@@ -105,6 +105,10 @@ impl View for DashboardView {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('r')) => {
+                let _ = action_tx.send(Action::PushView(super::ViewId::SessionAdopt));
+                true
+            }
+            (KeyModifiers::SHIFT, KeyCode::Char('R')) => {
                 let _ = action_tx.send(Action::LoadDashboard);
                 true
             }
@@ -305,6 +309,8 @@ impl DashboardView {
             Span::styled("[d]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("one  ", theme.dimmed()),
             Span::styled("[r]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled("esume  ", theme.dimmed()),
+            Span::styled("[R]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("efresh  ", theme.dimmed()),
             Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" help  ", theme.dimmed()),

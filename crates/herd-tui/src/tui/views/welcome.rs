@@ -364,6 +364,13 @@ impl WelcomeView {
 
         match add_project_to_config(&config_path, &project) {
             Ok(()) => {
+                let worktrees = git_detect::git_detect_worktrees(&abs_path);
+                if worktrees.len() > 1 {
+                    let wt_count = worktrees.len() - 1;
+                    let _ = action_tx.send(Action::ShowNotification(
+                        format!("Found {wt_count} existing worktree(s)"),
+                    ));
+                }
                 self.message = Some((
                     format!("✓  Registered '{project_name}'! Loading..."),
                     false,
@@ -433,12 +440,13 @@ impl WelcomeView {
             }
             (KeyModifiers::NONE, KeyCode::Enter) => {
                 let url = self.url_input.trim().to_string();
-                if url.is_empty() {
-                    self.message = Some(("Please enter a URL".to_string(), true));
-                    return true;
-                }
-                if !url.contains("://") && !url.contains('@') && !url.ends_with(".git") {
-                    self.message = Some(("Does not look like a git URL".to_string(), true));
+                if !is_valid_git_url(&url) {
+                    let msg = if url.is_empty() {
+                        "Please enter a URL".to_string()
+                    } else {
+                        "Does not look like a git URL".to_string()
+                    };
+                    self.message = Some((msg, true));
                     return true;
                 }
                 self.mode = WelcomeMode::ClonePickDest;
@@ -501,12 +509,7 @@ impl WelcomeView {
 
         let url = self.url_input.trim();
 
-        let repo_name = url
-            .rsplit('/')
-            .next()
-            .unwrap_or("repo")
-            .trim_end_matches(".git")
-            .to_string();
+        let repo_name = extract_repo_name(url);
 
         let clone_path = abs_dest.join(&repo_name);
         if clone_path.exists() {
@@ -592,5 +595,58 @@ impl WelcomeView {
                 self.message = Some((format!("Cloned but registration failed: {e}"), true));
             }
         }
+    }
+}
+
+fn is_valid_git_url(url: &str) -> bool {
+    let url = url.trim();
+    !url.is_empty() && (url.contains("://") || url.contains('@') || url.ends_with(".git"))
+}
+
+fn extract_repo_name(url: &str) -> String {
+    url.trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or("repo")
+        .trim_end_matches(".git")
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_url_validation_empty() {
+        assert!(!is_valid_git_url(""));
+        assert!(!is_valid_git_url("   "));
+    }
+
+    #[test]
+    fn test_url_validation_https() {
+        assert!(is_valid_git_url("https://github.com/user/repo.git"));
+    }
+
+    #[test]
+    fn test_url_validation_ssh() {
+        assert!(is_valid_git_url("git@github.com:user/repo.git"));
+    }
+
+    #[test]
+    fn test_url_validation_plain_text() {
+        assert!(!is_valid_git_url("not a url"));
+    }
+
+    #[test]
+    fn test_url_validation_just_dot_git() {
+        assert!(is_valid_git_url("something.git"));
+    }
+
+    #[test]
+    fn test_repo_name_from_clone_url() {
+        assert_eq!(extract_repo_name("https://github.com/user/repo.git"), "repo");
+        // SSH colon-style: rsplit('/') gives "repo.git", then trim_end_matches removes ".git"
+        assert_eq!(extract_repo_name("git@github.com:user/repo.git"), "repo");
+        assert_eq!(extract_repo_name("https://github.com/user/myproject"), "myproject");
     }
 }

@@ -34,6 +34,14 @@ pub enum Action {
     AttachToTask(TaskId),
     OpenAgentTerminal(TaskId),
 
+    // Session adoption
+    AdoptSession {
+        session_id: String,
+        cwd: String,
+        summary: Option<String>,
+        branch: Option<String>,
+    },
+
     // Project mutations
     RegisterProject {
         name: String,
@@ -256,6 +264,58 @@ impl ActionHandler {
                         let _ = tx.send(Action::ShowNotification("Opened in Windows Terminal".into()));
                     }
                 });
+            }
+
+            Action::AdoptSession { session_id, cwd, summary, branch } => {
+                // Try to match cwd to an existing project
+                let matched_project = state.projects.iter().find(|p| {
+                    if let Some(ref wd) = p.working_dir {
+                        let wd_str = wd.to_string_lossy();
+                        cwd.starts_with(wd_str.as_ref())
+                    } else {
+                        false
+                    }
+                });
+
+                if let Some(project) = matched_project {
+                    let task_name = summary
+                        .as_deref()
+                        .unwrap_or("adopted-session")
+                        .chars()
+                        .take(40)
+                        .collect::<String>();
+                    let task_branch = branch.unwrap_or_else(|| "main".to_string());
+                    let req = CreateTaskRequest {
+                        project_id: project.id,
+                        name: task_name,
+                        description: Some(format!("Adopted from Copilot session {session_id}")),
+                        branch: task_branch,
+                        agent_command: None,
+                    };
+                    let client = state.client.clone();
+                    let tx = state.action_tx.clone();
+                    tokio::spawn(async move {
+                        match client.create_task(req).await {
+                            Ok(_task) => {
+                                let _ = tx.send(Action::LoadDashboard);
+                                let _ = tx.send(Action::SwitchView(super::views::ViewId::Dashboard));
+                                let _ = tx.send(Action::ShowNotification(
+                                    format!("✓ Adopted session {}", &session_id[..8.min(session_id.len())]),
+                                ));
+                            }
+                            Err(e) => {
+                                let _ = tx.send(Action::ShowError(format!("Adopt failed: {e}")));
+                            }
+                        }
+                    });
+                } else {
+                    let _ = state.action_tx.send(Action::ShowError(
+                        format!(
+                            "No registered project matches cwd '{}'. Register the project first.",
+                            cwd
+                        ),
+                    ));
+                }
             }
 
             Action::ShowError(msg) => {
