@@ -113,6 +113,10 @@ impl View for ProjectBrowserView {
             Span::styled(" new task  ", theme.dimmed()),
             Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" expand  ", theme.dimmed()),
+            Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" help  ", theme.dimmed()),
+            Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" quit", theme.dimmed()),
         ]);
         frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
     }
@@ -144,6 +148,9 @@ impl View for ProjectBrowserView {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('n')) => {
+                let _ = action_tx.send(Action::ShowNotification(
+                    "Add projects in ~/.config/herd/config.toml (run 'herd init' to create)".into(),
+                ));
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('t')) => {

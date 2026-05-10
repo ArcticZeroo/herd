@@ -303,7 +303,9 @@ impl DashboardView {
             Span::styled("[r]", ratatui::style::Style::default().fg(theme.accent)),
             Span::styled("efresh  ", theme.dimmed()),
             Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" help", theme.dimmed()),
+            Span::styled(" help  ", theme.dimmed()),
+            Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" quit", theme.dimmed()),
         ]);
         frame.render_widget(Paragraph::new(hints).style(theme.base()), area);
     }

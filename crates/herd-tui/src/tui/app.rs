@@ -105,60 +105,81 @@ impl App {
     fn handle_global_key(&mut self, key: crossterm::event::KeyEvent) -> bool {
         use crossterm::event::{KeyCode, KeyModifiers};
 
+        let captures = self.view_stack.active_view().captures_input();
+
         match (key.modifiers, key.code) {
             (KeyModifiers::CONTROL, KeyCode::Char('c'))
             | (KeyModifiers::NONE, KeyCode::Char('q'))
-                if !self.view_stack.active_view().captures_input() =>
+                if !captures =>
             {
                 self.should_quit = true;
                 true
             }
             (KeyModifiers::NONE, KeyCode::Esc) => {
                 if self.view_stack.can_pop() {
-                    let _ = self.action_tx.send(Action::PopView);
+                    self.view_stack.active_view_mut().on_leave(&mut self.state);
+                    self.view_stack.pop();
                     true
                 } else {
                     false
                 }
             }
-            (KeyModifiers::NONE, KeyCode::Char('1')) if !self.view_stack.active_view().captures_input() => {
-                let _ = self.action_tx.send(Action::SwitchView(ViewId::Dashboard));
+            (KeyModifiers::NONE, KeyCode::Char('1')) if !captures => {
+                self.switch_view_sync(ViewId::Dashboard);
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('2')) if !self.view_stack.active_view().captures_input() => {
-                let _ = self.action_tx.send(Action::SwitchView(ViewId::ProjectBrowser));
+            (KeyModifiers::NONE, KeyCode::Char('2')) if !captures => {
+                self.switch_view_sync(ViewId::ProjectBrowser);
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('/')) if !self.view_stack.active_view().captures_input() => {
-                let _ = self.action_tx.send(Action::PushView(ViewId::TaskSearch));
+            (KeyModifiers::NONE, KeyCode::Char('/')) if !captures => {
+                self.push_view_sync(ViewId::TaskSearch);
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('?')) if !self.view_stack.active_view().captures_input() => {
-                let _ = self.action_tx.send(Action::PushView(ViewId::Help));
+            // ? is Shift+/ on most keyboards
+            (_, KeyCode::Char('?')) if !captures => {
+                self.push_view_sync(ViewId::Help);
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('l')) if !self.view_stack.active_view().captures_input() => {
-                let _ = self.action_tx.send(Action::PushView(ViewId::LogViewer));
+            (KeyModifiers::NONE, KeyCode::Char('l')) if !captures => {
+                self.push_view_sync(ViewId::LogViewer);
                 true
             }
             // Arrow keys to switch between root views (Dashboard ↔ Projects)
-            (KeyModifiers::NONE, KeyCode::Left) if !self.view_stack.active_view().captures_input() && !self.view_stack.can_pop() => {
-                let target = match self.view_stack.active_id() {
-                    ViewId::ProjectBrowser => ViewId::Dashboard,
-                    _ => return false,
-                };
-                let _ = self.action_tx.send(Action::SwitchView(target));
-                true
+            (KeyModifiers::NONE, KeyCode::Left) if !captures && !self.view_stack.can_pop() => {
+                match self.view_stack.active_id() {
+                    ViewId::ProjectBrowser => {
+                        self.switch_view_sync(ViewId::Dashboard);
+                        true
+                    }
+                    _ => false,
+                }
             }
-            (KeyModifiers::NONE, KeyCode::Right) if !self.view_stack.active_view().captures_input() && !self.view_stack.can_pop() => {
-                let target = match self.view_stack.active_id() {
-                    ViewId::Dashboard => ViewId::ProjectBrowser,
-                    _ => return false,
-                };
-                let _ = self.action_tx.send(Action::SwitchView(target));
-                true
+            (KeyModifiers::NONE, KeyCode::Right) if !captures && !self.view_stack.can_pop() => {
+                match self.view_stack.active_id() {
+                    ViewId::Dashboard => {
+                        self.switch_view_sync(ViewId::ProjectBrowser);
+                        true
+                    }
+                    _ => false,
+                }
             }
             _ => false,
         }
+    }
+
+    /// Push a view synchronously so it takes effect before the next key event.
+    fn push_view_sync(&mut self, id: ViewId) {
+        self.view_stack.push(id);
+        let tx = self.action_tx.clone();
+        self.view_stack.active_view_mut().on_enter(&mut self.state, &tx);
+    }
+
+    /// Switch root view synchronously.
+    fn switch_view_sync(&mut self, id: ViewId) {
+        self.view_stack.active_view_mut().on_leave(&mut self.state);
+        self.view_stack.switch_to(id);
+        let tx = self.action_tx.clone();
+        self.view_stack.active_view_mut().on_enter(&mut self.state, &tx);
     }
 }
