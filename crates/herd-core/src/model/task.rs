@@ -90,15 +90,6 @@ impl Task {
     }
 
     pub fn time_since_activity(&self) -> String {
-        let elapsed = Utc::now() - self.updated_at;
-        if elapsed.num_seconds() < 60 {
-            format!("{}s ago", elapsed.num_seconds())
-        } else if elapsed.num_minutes() < 60 {
-            format!("{}m ago", elapsed.num_minutes())
-        } else if elapsed.num_hours() < 24 {
-            format!("{}h ago", elapsed.num_hours())
-        } else {
-            format!("{}d ago", elapsed.num_days())
-        }
+        crate::formatting::relative_time_from_chrono(self.updated_at)
     }
 }

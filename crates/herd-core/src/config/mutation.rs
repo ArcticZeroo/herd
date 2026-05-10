@@ -8,88 +8,92 @@ use crate::error::{ConfigError, HerdError};
 /// Add a new project entry to the config file.
 /// Appends a `[[projects]]` table to the TOML document, preserving existing
 /// content and comments.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn add_project_to_config(config_path: &Path, project: &ProjectConfig) -> Result<(), HerdError> {
-    let raw = read_config_file(config_path)?;
-    let mut doc = parse_document(&raw)?;
+    with_config_file(config_path, |doc| {
+        // Ensure `projects` exists as an array-of-tables.
+        if !doc.contains_array_of_tables("projects") {
+            doc.remove("projects");
+            doc.insert(
+                "projects",
+                Item::ArrayOfTables(toml_edit::ArrayOfTables::new()),
+            );
+        }
 
-    // Ensure `projects` exists as an array-of-tables.
-    if !doc.contains_array_of_tables("projects") {
-        // Remove any non-array-of-tables key so we can create the right type.
-        doc.remove("projects");
-        doc.insert(
-            "projects",
-            Item::ArrayOfTables(toml_edit::ArrayOfTables::new()),
-        );
-    }
+        let projects = doc["projects"]
+            .as_array_of_tables_mut()
+            .expect("just ensured projects is array-of-tables");
 
-    let projects = doc["projects"]
-        .as_array_of_tables_mut()
-        .expect("just ensured projects is array-of-tables");
+        let mut table = Table::new();
+        table.insert("name", toml_edit::value(&project.name));
 
-    let mut table = Table::new();
-    table.insert("name", toml_edit::value(&project.name));
+        if let Some(ref url) = project.remote_url {
+            table.insert("remote_url", toml_edit::value(url));
+        }
+        if let Some(ref branch) = project.main_branch {
+            table.insert("main_branch", toml_edit::value(branch));
+        }
+        if !project.setup_commands.is_empty() {
+            let arr = to_string_array(&project.setup_commands);
+            table.insert("setup_commands", toml_edit::value(arr));
+        }
+        if let Some(ref cmd) = project.agent_command {
+            let arr = to_string_array(cmd);
+            table.insert("agent_command", toml_edit::value(arr));
+        }
+        if let Some(ref agent) = project.agent_type {
+            table.insert("agent_type", toml_edit::value(agent));
+        }
+        if let Some(ref dir) = project.working_dir {
+            table.insert("working_dir", toml_edit::value(dir.to_string_lossy().as_ref()));
+        }
+        if project.admin_required {
+            table.insert("admin_required", toml_edit::value(true));
+        }
+        if let Some(max) = project.max_worktrees {
+            table.insert("max_worktrees", toml_edit::value(max as i64));
+        }
+        if !project.git_roots.is_empty() {
+            let arr = to_path_array(&project.git_roots);
+            table.insert("git_roots", toml_edit::value(arr));
+        }
+        if let Some(ref cmd) = project.worktree_create_command {
+            table.insert("worktree_create_command", toml_edit::value(to_string_array(cmd)));
+        }
+        if let Some(ref cmd) = project.worktree_remove_command {
+            table.insert("worktree_remove_command", toml_edit::value(to_string_array(cmd)));
+        }
+        if !project.cleanup_commands.is_empty() {
+            table.insert("cleanup_commands", toml_edit::value(to_string_array(&project.cleanup_commands)));
+        }
+        if let Some(auto) = project.auto_cleanup {
+            table.insert("auto_cleanup", toml_edit::value(auto));
+        }
 
-    if let Some(ref url) = project.remote_url {
-        table.insert("remote_url", toml_edit::value(url));
-    }
-    if let Some(ref branch) = project.main_branch {
-        table.insert("main_branch", toml_edit::value(branch));
-    }
-    if !project.setup_commands.is_empty() {
-        let arr = to_string_array(&project.setup_commands);
-        table.insert("setup_commands", toml_edit::value(arr));
-    }
-    if let Some(ref cmd) = project.agent_command {
-        let arr = to_string_array(cmd);
-        table.insert("agent_command", toml_edit::value(arr));
-    }
-    if let Some(ref agent) = project.agent_type {
-        table.insert("agent_type", toml_edit::value(agent));
-    }
-    if let Some(ref dir) = project.working_dir {
-        table.insert("working_dir", toml_edit::value(dir.to_string_lossy().as_ref()));
-    }
-    if project.admin_required {
-        table.insert("admin_required", toml_edit::value(true));
-    }
-    if let Some(max) = project.max_worktrees {
-        table.insert("max_worktrees", toml_edit::value(max as i64));
-    }
-    if !project.git_roots.is_empty() {
-        let arr = to_path_array(&project.git_roots);
-        table.insert("git_roots", toml_edit::value(arr));
-    }
-    if let Some(ref cmd) = project.worktree_create_command {
-        table.insert("worktree_create_command", toml_edit::value(to_string_array(cmd)));
-    }
-    if let Some(ref cmd) = project.worktree_remove_command {
-        table.insert("worktree_remove_command", toml_edit::value(to_string_array(cmd)));
-    }
-    if !project.cleanup_commands.is_empty() {
-        table.insert("cleanup_commands", toml_edit::value(to_string_array(&project.cleanup_commands)));
-    }
-    if let Some(auto) = project.auto_cleanup {
-        table.insert("auto_cleanup", toml_edit::value(auto));
-    }
-
-    projects.push(table);
-
-    std::fs::write(config_path, doc.to_string()).map_err(ConfigError::Io)?;
-    Ok(())
+        projects.push(table);
+        Ok(())
+    })
 }
 
 /// Add a git root path to an existing project in the config file.
 /// Finds the `[[projects]]` entry whose `name` matches and appends to its
 /// `git_roots` array. Returns an error if the project is not found.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn add_git_root_to_config(
     config_path: &Path,
     project_name: &str,
     git_root_path: &Path,
 ) -> Result<(), HerdError> {
-    let raw = read_config_file(config_path)?;
-    let mut doc = parse_document(&raw)?;
+    let project_name = project_name.to_string();
+    let git_root_str = git_root_path.to_string_lossy().to_string();
 
-    {
+    with_config_file(config_path, |doc| {
         let projects = doc["projects"]
             .as_array_of_tables_mut()
             .ok_or_else(|| ConfigError::Validation {
@@ -97,7 +101,6 @@ pub fn add_git_root_to_config(
                 reason: "no [[projects]] entries in config".into(),
             })?;
 
-        let git_root_str = git_root_path.to_string_lossy().to_string();
         let mut found = false;
 
         for table in projects.iter_mut() {
@@ -139,14 +142,17 @@ pub fn add_git_root_to_config(
             }
             .into());
         }
-    }
 
-    std::fs::write(config_path, doc.to_string()).map_err(ConfigError::Io)?;
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Check if a project with the given remote URL or git root path already
 /// exists in the config. Returns the name of the first matching project.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn find_duplicate_project(
     config_path: &Path,
     remote_url: Option<&str>,
@@ -196,6 +202,18 @@ pub fn find_duplicate_project(
 }
 
 // ─── helpers ────────────────────────────────────────────────────────
+
+/// Read a TOML config, apply a mutation via the closure, and write it back.
+fn with_config_file<F>(path: &Path, f: F) -> Result<(), HerdError>
+where
+    F: FnOnce(&mut DocumentMut) -> Result<(), HerdError>,
+{
+    let raw = read_config_file(path)?;
+    let mut doc = parse_document(&raw)?;
+    f(&mut doc)?;
+    std::fs::write(path, doc.to_string()).map_err(ConfigError::Io)?;
+    Ok(())
+}
 
 fn read_config_file(path: &Path) -> Result<String, HerdError> {
     if !path.exists() {

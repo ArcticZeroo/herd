@@ -22,6 +22,10 @@ pub struct ProjectLocalConfig {
 impl ProjectLocalConfig {
     /// Load from `<repo_root>/.herd.toml`. Returns `None` if the file
     /// doesn't exist or can't be parsed.
+    ///
+    /// # Blocking
+    /// This function performs synchronous I/O. In an async context, call via
+    /// `tokio::task::spawn_blocking`.
     pub fn load(repo_root: &Path) -> Option<Self> {
         let path = repo_root.join(".herd.toml");
         if !path.exists() {

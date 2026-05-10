@@ -2,27 +2,45 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Check if a path is inside a git repository.
-pub fn is_git_repo(path: &Path) -> bool {
-    Command::new("git")
-        .args(["rev-parse", "--is-inside-work-tree"])
-        .current_dir(path)
+use crate::error::GitError;
+
+/// Run a git command in the given directory and return stdout as a trimmed string.
+fn run_git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+        .map_err(|e| GitError::CommandFailed {
+            command: format!("git {}", args.first().unwrap_or(&"")),
+            stderr: e.to_string(),
+        })?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command: format!("git {}", args.first().unwrap_or(&"")),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Check if a path is inside a git repository.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
+pub fn is_git_repo(path: &Path) -> bool {
+    run_git(path, &["rev-parse", "--is-inside-work-tree"]).is_ok()
 }
 
 /// Get the root of the git repository containing `path`.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_repo_root(path: &Path) -> Option<PathBuf> {
-    let output = Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(path)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let root = String::from_utf8(output.stdout).ok()?.trim().to_string();
+    let root = run_git(path, &["rev-parse", "--show-toplevel"]).ok()?;
     if root.is_empty() {
         return None;
     }
@@ -30,16 +48,12 @@ pub fn git_repo_root(path: &Path) -> Option<PathBuf> {
 }
 
 /// Get the remote URL (origin) for a git repo at `path`.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_detect_remote(path: &Path) -> Option<String> {
-    let output = Command::new("git")
-        .args(["remote", "get-url", "origin"])
-        .current_dir(path)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let url = String::from_utf8(output.stdout).ok()?.trim().to_string();
+    let url = run_git(path, &["remote", "get-url", "origin"]).ok()?;
     if url.is_empty() { None } else { Some(url) }
 }
 
@@ -47,34 +61,23 @@ pub fn git_detect_remote(path: &Path) -> Option<String> {
 ///
 /// Checks symbolic-ref `refs/remotes/origin/HEAD` first, then falls back to
 /// checking if `main`, `master`, or `develop` exist locally.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_detect_main_branch(path: &Path) -> Option<String> {
     // Try symbolic-ref for origin/HEAD
-    let output = Command::new("git")
-        .args(["symbolic-ref", "refs/remotes/origin/HEAD"])
-        .current_dir(path)
-        .output()
-        .ok();
-    if let Some(ref o) = output {
-        if o.status.success() {
-            let full = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            // e.g. "refs/remotes/origin/main" -> "main"
-            if let Some(branch) = full.strip_prefix("refs/remotes/origin/") {
-                if !branch.is_empty() {
-                    return Some(branch.to_string());
-                }
+    if let Ok(full) = run_git(path, &["symbolic-ref", "refs/remotes/origin/HEAD"]) {
+        if let Some(branch) = full.strip_prefix("refs/remotes/origin/") {
+            if !branch.is_empty() {
+                return Some(branch.to_string());
             }
         }
     }
 
     // Fallback: check local branches
     for candidate in &["main", "master", "develop"] {
-        let ok = Command::new("git")
-            .args(["show-ref", "--verify", "--quiet", &format!("refs/heads/{candidate}")])
-            .current_dir(path)
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if ok {
+        if run_git(path, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{candidate}")]).is_ok() {
             return Some((*candidate).to_string());
         }
     }
@@ -100,6 +103,10 @@ fn repo_name_from_url(url: &str) -> Option<String> {
 ///
 /// Tries the repo name parsed from the remote URL first, then falls back to
 /// the directory name of the repository root.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_detect_repo_name(path: &Path) -> Option<String> {
     if let Some(url) = git_detect_remote(path) {
         if let Some(name) = repo_name_from_url(&url) {
@@ -123,17 +130,12 @@ pub struct GitWorktree {
 
 /// List all worktrees for the git repo at `path`.
 /// Runs `git worktree list --porcelain` and parses the output.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_detect_worktrees(path: &Path) -> Vec<GitWorktree> {
-    let output = match Command::new("git")
-        .args(["worktree", "list", "--porcelain"])
-        .current_dir(path)
-        .output()
-    {
-        Ok(o) if o.status.success() => o,
-        _ => return vec![],
-    };
-
-    let stdout = match String::from_utf8(output.stdout) {
+    let stdout = match run_git(path, &["worktree", "list", "--porcelain"]) {
         Ok(s) => s,
         Err(_) => return vec![],
     };
@@ -206,17 +208,12 @@ pub struct BranchInfo {
 ///
 /// Runs `git branch -a --no-color` and cross-references with `git worktree list`.
 /// Remote branches that also exist locally are deduplicated (local wins).
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn git_list_branches(path: &Path) -> Vec<BranchInfo> {
-    let output = match Command::new("git")
-        .args(["branch", "-a", "--no-color"])
-        .current_dir(path)
-        .output()
-    {
-        Ok(o) if o.status.success() => o,
-        _ => return vec![],
-    };
-
-    let stdout = match String::from_utf8(output.stdout) {
+    let stdout = match run_git(path, &["branch", "-a", "--no-color"]) {
         Ok(s) => s,
         Err(_) => return vec![],
     };
@@ -282,6 +279,10 @@ pub fn git_list_branches(path: &Path) -> Vec<BranchInfo> {
 
 /// Detect worktrees grouped by project git roots.
 /// Returns a map from project name to detected worktrees.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn detect_worktrees_for_roots(git_roots: &[PathBuf]) -> HashMap<String, Vec<GitWorktree>> {
     let mut map = HashMap::new();
     for root in git_roots {

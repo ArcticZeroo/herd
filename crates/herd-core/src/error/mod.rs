@@ -25,6 +25,9 @@ pub enum HerdError {
 
     #[error("database error: {0}")]
     Database(#[from] DatabaseError),
+
+    #[error("copilot session error: {0}")]
+    CopilotSession(#[from] CopilotSessionError),
 }
 
 #[derive(Debug, Error)]
@@ -127,6 +130,21 @@ pub enum PtyError {
 
     #[error("PTY I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum CopilotSessionError {
+    #[error("copilot session-store.db not found")]
+    DatabaseNotFound,
+
+    #[error("failed to open session-store.db: {0}")]
+    DatabaseOpen(String),
+
+    #[error("query failed: {0}")]
+    QueryFailed(String),
+
+    #[error("incompatible schema: {0}")]
+    IncompatibleSchema(String),
 }
 
 #[derive(Debug, Error)]

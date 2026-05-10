@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
 
+use crate::error::CopilotSessionError;
+
 /// A session discovered from Copilot CLI's session-store.db.
 #[derive(Debug, Clone)]
 pub struct CopilotSession {
@@ -15,6 +17,10 @@ pub struct CopilotSession {
 }
 
 /// Discover the path to Copilot's session-store.db.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn copilot_session_store_path() -> Option<PathBuf> {
     let home = dirs_home()?;
     let db_path = home.join(".copilot").join("session-store.db");
@@ -27,7 +33,11 @@ pub fn copilot_session_store_path() -> Option<PathBuf> {
 
 /// Validate that the DB has the expected schema (sessions table with required columns).
 /// Returns Err with a descriptive message if schema is incompatible.
-pub fn validate_session_store_schema(db_path: &Path) -> Result<(), String> {
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
+pub fn validate_session_store_schema(db_path: &Path) -> Result<(), CopilotSessionError> {
     let conn = open_readonly(db_path)?;
 
     // Check that the sessions table exists
@@ -38,28 +48,30 @@ pub fn validate_session_store_schema(db_path: &Path) -> Result<(), String> {
             |row| row.get::<_, i64>(0),
         )
         .map(|count| count > 0)
-        .map_err(|e| format!("Failed to query sqlite_master: {e}"))?;
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Failed to query sqlite_master: {e}")))?;
 
     if !table_exists {
-        return Err("Copilot session store has incompatible schema: 'sessions' table not found".into());
+        return Err(CopilotSessionError::IncompatibleSchema(
+            "'sessions' table not found".into(),
+        ));
     }
 
     // Check required columns exist
     let required_columns = ["id", "cwd", "summary", "created_at", "updated_at"];
     let mut stmt = conn
         .prepare("PRAGMA table_info(sessions)")
-        .map_err(|e| format!("Failed to read table info: {e}"))?;
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Failed to read table info: {e}")))?;
 
     let columns: Vec<String> = stmt
         .query_map([], |row| row.get::<_, String>(1))
-        .map_err(|e| format!("Failed to read columns: {e}"))?
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Failed to read columns: {e}")))?
         .filter_map(|r| r.ok())
         .collect();
 
     for required in &required_columns {
         if !columns.iter().any(|c| c == required) {
-            return Err(format!(
-                "Copilot session store has incompatible schema: missing column '{required}'"
+            return Err(CopilotSessionError::IncompatibleSchema(
+                format!("missing column '{required}'"),
             ));
         }
     }
@@ -69,11 +81,15 @@ pub fn validate_session_store_schema(db_path: &Path) -> Result<(), String> {
 
 /// List recent sessions, ordered by updated_at desc.
 /// Optional filter by search string matching summary, cwd, or branch.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn list_copilot_sessions(
     db_path: &Path,
     limit: usize,
     search: Option<&str>,
-) -> Result<Vec<CopilotSession>, String> {
+) -> Result<Vec<CopilotSession>, CopilotSessionError> {
     let conn = open_readonly(db_path)?;
 
     let (sql, params): (String, Vec<Box<dyn rusqlite::types::ToSql>>) = match search {
@@ -98,7 +114,7 @@ pub fn list_copilot_sessions(
 
     let mut stmt = conn
         .prepare(&sql)
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Failed to prepare query: {e}")))?;
 
     let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
 
@@ -114,20 +130,24 @@ pub fn list_copilot_sessions(
                 updated_at: row.get(6)?,
             })
         })
-        .map_err(|e| format!("Query failed: {e}"))?;
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Query failed: {e}")))?;
 
     let mut sessions = Vec::new();
     for row in rows {
-        sessions.push(row.map_err(|e| format!("Row read error: {e}"))?);
+        sessions.push(row.map_err(|e| CopilotSessionError::QueryFailed(format!("Row read error: {e}")))?);
     }
     Ok(sessions)
 }
 
 /// Get a single session by ID.
+///
+/// # Blocking
+/// This function performs synchronous I/O. In an async context, call via
+/// `tokio::task::spawn_blocking`.
 pub fn get_copilot_session(
     db_path: &Path,
     session_id: &str,
-) -> Result<Option<CopilotSession>, String> {
+) -> Result<Option<CopilotSession>, CopilotSessionError> {
     let conn = open_readonly(db_path)?;
 
     let mut stmt = conn
@@ -135,7 +155,7 @@ pub fn get_copilot_session(
             "SELECT id, cwd, repository, branch, summary, created_at, updated_at \
              FROM sessions WHERE id = ?1",
         )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+        .map_err(|e| CopilotSessionError::QueryFailed(format!("Failed to prepare query: {e}")))?;
 
     let result = stmt
         .query_row([session_id], |row| {
@@ -153,7 +173,7 @@ pub fn get_copilot_session(
     match result {
         Ok(session) => Ok(Some(session)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-        Err(e) => Err(format!("Query failed: {e}")),
+        Err(e) => Err(CopilotSessionError::QueryFailed(format!("Query failed: {e}"))),
     }
 }
 
@@ -163,9 +183,9 @@ fn dirs_home() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf())
 }
 
-fn open_readonly(db_path: &Path) -> Result<Connection, String> {
+fn open_readonly(db_path: &Path) -> Result<Connection, CopilotSessionError> {
     Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| format!("Failed to open session-store.db: {e}"))
+        .map_err(|e| CopilotSessionError::DatabaseOpen(e.to_string()))
 }
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -229,7 +249,8 @@ mod tests {
 
         let result = validate_session_store_schema(&db_path);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("sessions"));
+        let err_msg = result.unwrap_err().to_string();
+        assert!(err_msg.contains("sessions"));
     }
 
     #[test]

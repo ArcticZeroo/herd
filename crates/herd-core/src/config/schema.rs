@@ -124,6 +124,9 @@ impl HerdConfig {
             .join("config.toml")
     }
 
+    /// # Blocking
+    /// This function performs synchronous I/O. In an async context, call via
+    /// `tokio::task::spawn_blocking`.
     pub fn load(path: &Path) -> Result<Self, HerdError> {
         if !path.exists() {
             return Err(ConfigError::NotFound {
@@ -141,6 +144,9 @@ impl HerdConfig {
         Ok(config)
     }
 
+    /// # Blocking
+    /// This function performs synchronous I/O. In an async context, call via
+    /// `tokio::task::spawn_blocking`.
     pub fn load_or_default() -> Result<Self, HerdError> {
         let path = Self::default_path();
         if path.exists() {
