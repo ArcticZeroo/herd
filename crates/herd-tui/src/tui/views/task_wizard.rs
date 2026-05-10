@@ -25,7 +25,11 @@ impl View for TaskWizardView {
 
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(3), Constraint::Min(5), Constraint::Length(1)])
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Min(5),
+                Constraint::Length(if step == WizardStep::BranchPicker { 2 } else { 1 }),
+            ])
             .split(panel);
 
         // Step indicator breadcrumb
@@ -106,10 +110,18 @@ impl View for TaskWizardView {
                     Span::styled("[↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" select  ", theme.dimmed()),
                     Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
-                    Span::styled(" use typed / selected  ", theme.dimmed()),
+                    Span::styled(" confirm  ", theme.dimmed()),
                 ];
                 h.extend(back_hints());
-                Line::from(h)
+                let legend = Line::from(vec![
+                    Span::styled(" ✨ create  ", theme.dimmed()),
+                    Span::styled("🌿 has worktree  ", theme.dimmed()),
+                    Span::styled("🌐 remote-only  ", theme.dimmed()),
+                    Span::styled("(no icon) local", theme.dimmed()),
+                ]);
+                let text = ratatui::text::Text::from(vec![legend, Line::from(h)]);
+                frame.render_widget(Paragraph::new(text).style(theme.base()), chunks[2]);
+                return;
             }
             WizardStep::InitialPrompt => {
                 let mut h = vec![

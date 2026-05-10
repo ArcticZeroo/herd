@@ -237,7 +237,11 @@ pub fn git_list_branches(path: &Path) -> Vec<BranchInfo> {
             continue;
         }
 
-        let name_part = trimmed.strip_prefix("* ").unwrap_or(trimmed);
+        // Strip git's branch markers: `*` = current, `+` = checked out in another worktree
+        let name_part = trimmed
+            .strip_prefix("* ")
+            .or_else(|| trimmed.strip_prefix("+ "))
+            .unwrap_or(trimmed);
         if name_part.contains("HEAD") && name_part.contains("->") {
             continue;
         }
