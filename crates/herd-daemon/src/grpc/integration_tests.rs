@@ -40,6 +40,7 @@ async fn setup_test_server() -> (
     let pty_registry = Arc::new(PtyRegistry::new());
     let process_manager = Arc::new(ProcessManager::new(Arc::clone(&pty_registry)));
 
+    let (shutdown_tx, shutdown_rx) = broadcast::channel::<()>(1);
     let state = Arc::new(AppState {
         db,
         process_manager,
@@ -47,12 +48,11 @@ async fn setup_test_server() -> (
         config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
+        shutdown_tx: shutdown_tx.clone(),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     drop(listener); // free the port so run_server can bind it
-
-    let (shutdown_tx, shutdown_rx) = broadcast::channel::<()>(1);
 
     let server_state = Arc::clone(&state);
     tokio::spawn(async move {
@@ -367,6 +367,7 @@ async fn test_task_archival_flow() {
     let db = Arc::new(Database::in_memory().unwrap());
     let pty_registry = Arc::new(PtyRegistry::new());
     let process_manager = Arc::new(ProcessManager::new(Arc::clone(&pty_registry)));
+    let (shutdown_tx, shutdown_rx) = broadcast::channel::<()>(1);
     let state = Arc::new(AppState {
         db: Arc::clone(&db),
         process_manager,
@@ -374,13 +375,12 @@ async fn test_task_archival_flow() {
         config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
+        shutdown_tx: shutdown_tx.clone(),
     });
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     drop(listener);
-
-    let (shutdown_tx, shutdown_rx) = broadcast::channel::<()>(1);
     let server_state = Arc::clone(&state);
     tokio::spawn(async move {
         run_server(server_state, addr, Some(shutdown_rx))

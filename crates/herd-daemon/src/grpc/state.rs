@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use herd_core::config::HerdConfig;
+use tokio::sync::broadcast;
 
 use crate::agent::ProcessManager;
 use crate::db::Database;
@@ -16,4 +17,6 @@ pub struct AppState {
     pub config: Arc<HerdConfig>,
     pub start_time: Instant,
     pub shutdown_flag: AtomicBool,
+    /// Send on this to trigger graceful daemon shutdown.
+    pub shutdown_tx: broadcast::Sender<()>,
 }

@@ -65,10 +65,19 @@ async fn main() -> Result<()> {
             let pid_path = data_dir().join("herd.pid");
             if let Some(pid) = pid::read_pid_file(&pid_path)? {
                 if pid::is_daemon_running(&pid_path) {
-                    eprintln!("Daemon is running (PID {pid}). Sending stop signal...");
-                    // In the future this will connect via gRPC to request shutdown.
-                    // For now, just report the PID.
-                    eprintln!("gRPC shutdown not yet implemented. Kill PID {pid} manually.");
+                    eprintln!("Daemon is running (PID {pid}). Sending shutdown request...");
+                    let addr = format!("http://127.0.0.1:50051");
+                    match herd_proto::daemon_service_client::DaemonServiceClient::connect(addr).await {
+                        Ok(mut client) => {
+                            match client.shutdown(herd_proto::ShutdownRequest { force: false }).await {
+                                Ok(_) => eprintln!("Shutdown signal sent. Daemon will stop shortly."),
+                                Err(e) => eprintln!("Failed to send shutdown: {e}. Kill PID {pid} manually."),
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("Could not connect to daemon: {e}. Kill PID {pid} manually.");
+                        }
+                    }
                 } else {
                     eprintln!("Stale PID file found. Cleaning up.");
                     pid::remove_pid_file(&pid_path)?;

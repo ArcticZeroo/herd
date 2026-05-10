@@ -49,7 +49,9 @@ impl DaemonService for DaemonServiceImpl {
         &self,
         _request: Request<ShutdownRequest>,
     ) -> Result<Response<()>, Status> {
+        tracing::info!("shutdown requested via gRPC");
         self.state.shutdown_flag.store(true, Ordering::SeqCst);
+        let _ = self.state.shutdown_tx.send(());
         Ok(Response::new(()))
     }
 

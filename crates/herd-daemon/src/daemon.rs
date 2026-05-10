@@ -123,6 +123,7 @@ impl Daemon {
             config: Arc::new(self.config.clone()),
             start_time: std::time::Instant::now(),
             shutdown_flag: std::sync::atomic::AtomicBool::new(false),
+            shutdown_tx: self.shutdown_tx.clone(),
         });
 
         // Start gRPC server with graceful shutdown support
@@ -354,6 +355,7 @@ mod tests {
         let daemon = Daemon::new_in_memory(config).await.unwrap();
 
         // Build AppState from the daemon's subsystems
+        let (test_shutdown_tx, _) = broadcast::channel(1);
         let state = Arc::new(crate::grpc::AppState {
             db: Arc::clone(&daemon.db),
             process_manager: Arc::clone(&daemon.process_manager),
@@ -361,6 +363,7 @@ mod tests {
             config: Arc::new(HerdConfig::default()),
             start_time: Instant::now(),
             shutdown_flag: AtomicBool::new(false),
+            shutdown_tx: test_shutdown_tx,
         });
 
         // Bind to a random port

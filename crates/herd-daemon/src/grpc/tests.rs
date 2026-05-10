@@ -35,6 +35,7 @@ fn test_state() -> Arc<AppState> {
     let pty_registry = Arc::new(PtyRegistry::new());
     let process_manager = Arc::new(ProcessManager::new(Arc::clone(&pty_registry)));
 
+    let (shutdown_tx, _) = tokio::sync::broadcast::channel(1);
     Arc::new(AppState {
         db,
         process_manager,
@@ -42,6 +43,7 @@ fn test_state() -> Arc<AppState> {
         config: Arc::new(herd_core::config::HerdConfig::default()),
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
+        shutdown_tx,
     })
 }
 
