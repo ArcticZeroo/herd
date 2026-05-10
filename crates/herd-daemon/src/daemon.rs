@@ -247,15 +247,22 @@ impl Daemon {
             let repo_path = project
                 .working_dir
                 .as_ref()
-                .map(|p| p.display().to_string())
+                .map(|p| dunce::simplified(p).display().to_string())
+                .or_else(|| project.git_roots.first().map(|p| dunce::simplified(p).display().to_string()))
                 .unwrap_or_default();
+
+            let git_root_strings: Vec<String> = project
+                .git_roots
+                .iter()
+                .map(|p| dunce::simplified(p).display().to_string())
+                .collect();
 
             match self.db.create_project(
                 &project.name,
                 &repo_path,
                 "",
                 project.remote_url.as_deref().unwrap_or(""),
-                &[],
+                &git_root_strings,
                 project.main_branch.as_deref().unwrap_or("main"),
             ) {
                 Ok(row) => {

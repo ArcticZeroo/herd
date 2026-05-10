@@ -719,6 +719,7 @@ dependencies = [
  "clap",
  "dashmap",
  "directories",
+ "dunce",
  "futures",
  "herd-core",
  "herd-proto",

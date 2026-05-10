@@ -24,6 +24,7 @@ pub struct App {
     action_rx: mpsc::UnboundedReceiver<Action>,
     theme: Theme,
     should_quit: bool,
+    tick_count: u64,
 }
 
 impl App {
@@ -36,6 +37,7 @@ impl App {
             action_rx,
             theme: Theme::default(),
             should_quit: false,
+            tick_count: 0,
         }
     }
 
@@ -95,7 +97,26 @@ impl App {
             AppEvent::Resize(w, h) => {
                 self.state.terminal_size = (w, h);
             }
-            AppEvent::Tick => {}
+            AppEvent::Tick => {
+                // Health check: if disconnected, try to reconnect every tick (~250ms)
+                // If connected, do a periodic check every ~30s (120 ticks)
+                self.tick_count += 1;
+                if !self.state.connected {
+                    // Retry every 4 ticks (~1s) when disconnected
+                    if self.tick_count % 4 == 0 {
+                        let _ = self.action_tx.send(Action::HealthCheck);
+                    }
+                } else if self.tick_count % 120 == 0 {
+                    // Periodic liveness check when connected
+                    let client = self.state.client.clone();
+                    let tx = self.action_tx.clone();
+                    tokio::spawn(async move {
+                        if client.list_projects().await.is_err() {
+                            let _ = tx.send(Action::DaemonConnectionLost);
+                        }
+                    });
+                }
+            }
             AppEvent::Daemon(daemon_event) => {
                 self.state.apply_daemon_event(daemon_event);
             }

@@ -16,15 +16,26 @@ use super::View;
 pub struct LoadingView;
 
 impl View for LoadingView {
-    fn render(&self, frame: &mut Frame, area: Rect, _state: &AppState, theme: &Theme) {
+    fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Percentage(40),
-                Constraint::Length(3),
+                Constraint::Length(5),
                 Constraint::Min(0),
             ])
             .split(area);
+
+        let status_msg = if state.connected {
+            Span::styled("Loading...", theme.dimmed())
+        } else if state.loading {
+            Span::styled("Connecting to daemon...", theme.dimmed())
+        } else {
+            Span::styled(
+                "⚠ Cannot reach daemon. Retrying...",
+                ratatui::style::Style::default().fg(theme.status_failed),
+            )
+        };
 
         let lines = vec![
             Line::from(Span::styled(
@@ -35,8 +46,7 @@ impl View for LoadingView {
             ))
             .alignment(Alignment::Center),
             Line::from(""),
-            Line::from(Span::styled("Connecting to daemon...", theme.dimmed()))
-                .alignment(Alignment::Center),
+            Line::from(status_msg).alignment(Alignment::Center),
         ];
 
         frame.render_widget(Paragraph::new(lines), chunks[1]);

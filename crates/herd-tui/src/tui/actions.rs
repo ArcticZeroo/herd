@@ -59,6 +59,10 @@ pub enum Action {
     ShowNotification(String),
     ClearNotification,
 
+    // Daemon health
+    DaemonConnectionLost,
+    HealthCheck,
+
     // Lifecycle
     Quit,
 }
@@ -97,10 +101,22 @@ impl ActionHandler {
                         client.list_projects(),
                         client.list_tasks(None),
                     );
-                    let _ = tx.send(Action::DashboardLoaded {
-                        projects: projects.unwrap_or_default(),
-                        tasks: tasks.unwrap_or_default(),
-                    });
+                    match (projects, tasks) {
+                        (Ok(projects), Ok(tasks)) => {
+                            let _ = tx.send(Action::DashboardLoaded {
+                                projects,
+                                tasks,
+                            });
+                        }
+                        (p_res, t_res) => {
+                            tracing::warn!(
+                                "LoadDashboard failed: projects={:?}, tasks={:?}",
+                                p_res.as_ref().err(),
+                                t_res.as_ref().err(),
+                            );
+                            let _ = tx.send(Action::DaemonConnectionLost);
+                        }
+                    }
                 });
             }
             Action::LoadProjects => {
@@ -121,6 +137,7 @@ impl ActionHandler {
             }
 
             Action::DashboardLoaded { projects, tasks } => {
+                state.connected = true;
                 let has_projects = !projects.is_empty();
                 state.projects = projects;
                 state.tasks = tasks;
@@ -332,6 +349,25 @@ impl ActionHandler {
             }
             Action::ClearNotification => {
                 state.notification = None;
+            }
+
+            Action::DaemonConnectionLost => {
+                let was_connected = state.connected;
+                state.connected = false;
+                state.loading = false;
+                if was_connected {
+                    state.notification = Some(super::state::Notification::error(
+                        "Lost connection to daemon. Attempting to reconnect...".to_string(),
+                    ));
+                }
+                // If we're on the Loading screen, stay there — don't go to Welcome
+                // The HealthCheck tick will retry
+            }
+            Action::HealthCheck => {
+                if !state.connected {
+                    // Try to reconnect by loading dashboard
+                    let _ = state.action_tx.send(Action::LoadDashboard);
+                }
             }
 
             Action::Quit => {
