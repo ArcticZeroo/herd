@@ -31,7 +31,7 @@ impl App {
         let (action_tx, action_rx) = mpsc::unbounded_channel();
         Self {
             state: AppState::new(client, action_tx.clone()),
-            view_stack: ViewStack::new(),
+            view_stack: ViewStack::new(ViewId::Loading),
             action_tx,
             action_rx,
             theme: Theme::default(),

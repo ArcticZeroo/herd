@@ -96,11 +96,18 @@ impl ActionHandler {
             }
 
             Action::DashboardLoaded { projects, tasks } => {
+                let has_projects = !projects.is_empty();
                 state.projects = projects;
                 state.tasks = tasks;
                 state.loading = false;
-                if state.projects.is_empty() {
-                    view_stack.switch_to(ViewId::Welcome);
+                // Transition from Loading to the appropriate initial view
+                let target = if has_projects {
+                    ViewId::Dashboard
+                } else {
+                    ViewId::Welcome
+                };
+                if matches!(view_stack.active_id(), ViewId::Loading | ViewId::Welcome) {
+                    view_stack.switch_to(target);
                     let tx = state.action_tx.clone();
                     view_stack.active_view_mut().on_enter(state, &tx);
                 }

@@ -6,6 +6,7 @@ pub mod task_wizard;
 pub mod help;
 pub mod log_viewer;
 pub mod welcome;
+pub mod loading;
 
 use crossterm::event::KeyEvent;
 use ratatui::Frame;
@@ -18,6 +19,7 @@ use super::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewId {
+    Loading,
     Dashboard,
     ProjectBrowser,
     TaskSearch,
@@ -57,12 +59,9 @@ pub struct ViewStack {
 }
 
 impl ViewStack {
-    pub fn new() -> Self {
+    pub fn new(initial: ViewId) -> Self {
         let mut stack = Self { stack: vec![] };
-        stack.stack.push((
-            ViewId::Dashboard,
-            Box::new(dashboard::DashboardView::default()),
-        ));
+        stack.stack.push((initial, Self::create_view(initial)));
         stack
     }
 
@@ -106,6 +105,7 @@ impl ViewStack {
 
     fn create_view(id: ViewId) -> Box<dyn View> {
         match id {
+            ViewId::Loading => Box::new(loading::LoadingView::default()),
             ViewId::Dashboard => Box::new(dashboard::DashboardView::default()),
             ViewId::ProjectBrowser => Box::new(project_browser::ProjectBrowserView::default()),
             ViewId::TaskSearch => Box::new(task_search::TaskSearchView::default()),
