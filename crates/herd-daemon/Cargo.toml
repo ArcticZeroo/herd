@@ -32,3 +32,6 @@ dunce = "1"
 
 [dev-dependencies]
 tempfile = "3"
+
+[features]
+e2e-tests = []

@@ -20,3 +20,6 @@ mod tests;
 #[cfg(test)]
 mod integration_tests;
 
+#[cfg(all(test, feature = "e2e-tests"))]
+mod e2e_tests;
+
