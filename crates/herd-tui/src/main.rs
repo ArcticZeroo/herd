@@ -112,9 +112,16 @@ enum Commands {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    tracing_subscriber::fmt()
-        .with_env_filter("herd_tui=debug")
-        .with_writer(|| std::io::stderr())
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    let log_buffer = tui::log_layer::LogBuffer::new();
+    let in_memory_layer = tui::log_layer::InMemoryLogLayer::new(log_buffer.clone());
+
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::new("herd_tui=debug"))
+        .with(tracing_subscriber::fmt::layer().with_writer(|| std::io::stderr()))
+        .with(in_memory_layer)
         .init();
 
     match cli.command {
@@ -208,7 +215,7 @@ async fn main() -> Result<()> {
                 endpoint: cli.endpoint,
             };
             let client = DaemonClient::connect(config).await?;
-            let mut app = tui::App::new(client);
+            let mut app = tui::App::new(client, log_buffer);
             app.run().await?;
         }
     }

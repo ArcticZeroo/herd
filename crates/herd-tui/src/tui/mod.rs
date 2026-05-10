@@ -1,6 +1,7 @@
 pub mod app;
 pub mod event;
 pub mod actions;
+pub mod log_layer;
 pub mod state;
 pub mod theme;
 pub mod utils;

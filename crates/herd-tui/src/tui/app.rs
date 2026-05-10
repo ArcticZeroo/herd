@@ -13,6 +13,7 @@ use crate::client::DaemonClient;
 
 use super::actions::{Action, ActionHandler};
 use super::event::{AppEvent, EventLoop};
+use super::log_layer::LogBuffer;
 use super::state::AppState;
 use super::theme::Theme;
 use super::views::{ViewId, ViewStack};
@@ -25,10 +26,11 @@ pub struct App {
     theme: Theme,
     should_quit: bool,
     tick_count: u64,
+    log_buffer: LogBuffer,
 }
 
 impl App {
-    pub fn new(client: DaemonClient) -> Self {
+    pub fn new(client: DaemonClient, log_buffer: LogBuffer) -> Self {
         let (action_tx, action_rx) = mpsc::unbounded_channel();
         Self {
             state: AppState::new(client, action_tx.clone()),
@@ -38,6 +40,7 @@ impl App {
             theme: Theme::default(),
             should_quit: false,
             tick_count: 0,
+            log_buffer,
         }
     }
 
@@ -98,6 +101,11 @@ impl App {
                 self.state.terminal_size = (w, h);
             }
             AppEvent::Tick => {
+                // Drain tracing log buffer into log viewer
+                for line in self.log_buffer.drain() {
+                    self.state.log_viewer.push_line(line);
+                }
+
                 // Health check: if disconnected, try to reconnect every tick (~250ms)
                 // If connected, do a periodic check every ~30s (120 ticks)
                 self.tick_count += 1;

@@ -8,9 +8,11 @@ use crate::tui::views::{ViewId, ViewStack};
 pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
     let client = state.client.clone();
     let tx = state.action_tx.clone();
+    tracing::info!(project = %req.project_id, name = %req.name, "creating task");
     tokio::spawn(async move {
         match client.create_task(req).await {
             Ok(task) => {
+                tracing::info!(task_id = %task.id, status = ?task.status, "task created");
                 let task_id = task.id;
                 // Daemon handles full lifecycle (provision worktree + spawn agent)
                 // so we just need to refresh and attach.
@@ -25,6 +27,7 @@ pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
                 send_or_warn(&tx, Action::AttachToTask(task_id));
             }
             Err(e) => {
+                tracing::error!(error = %e, "task creation failed");
                 send_or_warn(&tx, Action::ShowError(format!("Create failed: {e}")));
             }
         }
@@ -34,6 +37,7 @@ pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
 pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStatus) {
     let client = state.client.clone();
     let tx = state.action_tx.clone();
+    tracing::info!(task_id = %id, status = ?status, "setting task status");
     tokio::spawn(async move {
         match client.set_task_status(id, status).await {
             Ok(task) => {
@@ -46,6 +50,7 @@ pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStat
                 send_or_warn(&tx, Action::LoadDashboard);
             }
             Err(e) => {
+                tracing::error!(task_id = %id, error = %e, "status update failed");
                 send_or_warn(&tx, Action::ShowError(format!("Status update failed: {e}")));
             }
         }
@@ -55,8 +60,10 @@ pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStat
 pub fn handle_delete_task(state: &mut AppState, id: TaskId) {
     let client = state.client.clone();
     let tx = state.action_tx.clone();
+    tracing::info!(task_id = %id, "deleting task");
     tokio::spawn(async move {
         if let Err(e) = client.delete_task(id).await {
+            tracing::error!(task_id = %id, error = %e, "delete failed");
             send_or_warn(&tx, Action::ShowError(format!("Delete failed: {e}")));
         } else {
             send_or_warn(&tx, Action::LoadDashboard);
@@ -70,6 +77,7 @@ pub fn handle_attach_to_task(
     view_stack: &mut ViewStack,
     task_id: TaskId,
 ) {
+    tracing::info!(task_id = %task_id, "attaching to task");
     state.attached_task = Some(task_id);
     view_stack.push(ViewId::AgentAttach);
     let client = state.client.clone();
