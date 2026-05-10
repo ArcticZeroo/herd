@@ -467,7 +467,21 @@ fn render_prompt_summary(
         "new branch/worktree"
     };
 
-    let content = vec![
+    // Split area: instructions (2 lines) + prompt input (wrapping) + summary
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // instructions + blank line
+            Constraint::Length(1), // "Prompt:" label
+            Constraint::Min(3),   // prompt text (wraps) + summary below
+        ])
+        .split(inner);
+
+    // Instructions
+    let instructions = vec![
         Line::from(""),
         Line::from(Span::styled(
             "  Optional: give the agent an initial prompt.",
@@ -477,16 +491,35 @@ fn render_prompt_summary(
             "  This will be passed with -i <prompt> on startup.",
             theme.dimmed(),
         )),
-        Line::from(""),
-        Line::from(vec![
-            Span::styled("  Prompt: ", theme.dimmed()),
-            Span::styled(
-                prompt_display,
-                ratatui::style::Style::default().fg(theme.fg),
-            ),
-            Span::styled("▎", ratatui::style::Style::default().fg(theme.accent)),
-        ]),
-        Line::from(""),
+    ];
+    frame.render_widget(Paragraph::new(instructions), sections[0]);
+
+    // Prompt label
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled("  Prompt:", theme.dimmed()))),
+        sections[1],
+    );
+
+    // Prompt text (wrapping) + summary in the remaining space
+    let bottom = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(2),   // prompt text area (grows with wrap)
+            Constraint::Length(7), // summary section
+        ])
+        .split(sections[2]);
+
+    // Prompt input with wrapping
+    let prompt_text = format!("  {prompt_display}▎");
+    frame.render_widget(
+        Paragraph::new(prompt_text)
+            .style(ratatui::style::Style::default().fg(theme.fg))
+            .wrap(ratatui::widgets::Wrap { trim: false }),
+        bottom[0],
+    );
+
+    // Summary
+    let summary = vec![
         Line::from(Span::styled(
             "  ─────────────────────────────────",
             theme.dimmed(),
@@ -515,7 +548,7 @@ fn render_prompt_summary(
             ratatui::style::Style::default().fg(theme.status_active),
         )),
     ];
-    frame.render_widget(Paragraph::new(content).block(block), area);
+    frame.render_widget(Paragraph::new(summary), bottom[1]);
 }
 
 // ── Step navigation helpers ──────────────────────────────────────
