@@ -354,37 +354,17 @@ impl ActionHandler {
                         .take(40)
                         .collect::<String>();
                     let task_branch = branch.unwrap_or_else(|| "main".to_string());
+                    // Adoption is just creating a task with extra context
                     let req = CreateTaskRequest {
                         project_id: project.id,
                         name: task_name,
                         description: Some(format!("Adopted from Copilot session {session_id}")),
                         branch: task_branch,
                         agent_command: None,
-                        worktree_path: Some(cwd.clone()),
-                        agent_session_id: Some(session_id.clone()),
+                        worktree_path: Some(cwd),
+                        agent_session_id: Some(session_id),
                     };
-                    let client = state.client.clone();
-                    let tx = state.action_tx.clone();
-                    tokio::spawn(async move {
-                        match client.create_task(req).await {
-                            Ok(task) => {
-                                let task_id = task.id;
-                                // Start the task (pending → active, spawns agent with resume)
-                                if let Err(e) = client.set_task_status(task_id, herd_core::model::TaskStatus::Active).await {
-                                    tracing::warn!("Adopted task created but failed to start: {e}");
-                                    let _ = tx.send(Action::ShowError(format!("Adopted but failed to start: {e}")));
-                                }
-                                let _ = tx.send(Action::LoadDashboard);
-                                let _ = tx.send(Action::SwitchView(super::views::ViewId::Dashboard));
-                                let _ = tx.send(Action::ShowNotification(
-                                    format!("✓ Adopted session {}", &session_id[..8.min(session_id.len())]),
-                                ));
-                            }
-                            Err(e) => {
-                                let _ = tx.send(Action::ShowError(format!("Adopt failed: {e}")));
-                            }
-                        }
-                    });
+                    let _ = state.action_tx.send(Action::CreateTask(req));
                 } else {
                     let _ = state.action_tx.send(Action::ShowError(
                         format!(
