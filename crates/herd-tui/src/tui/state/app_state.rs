@@ -166,11 +166,22 @@ impl BranchPickerState {
                 .map(|(i, _)| i)
                 .collect();
         }
-        if self.filtered_indices.is_empty() {
+        // When input is non-empty, row 0 = "create", so reset to 0 (the create option).
+        // When input is empty, clamp to list bounds.
+        if !self.input.trim().is_empty() {
+            self.selected = 0;
+        } else if self.filtered_indices.is_empty() {
             self.selected = 0;
         } else {
             self.selected = self.selected.min(self.filtered_indices.len() - 1);
         }
+    }
+
+    /// Total number of rows (create row + filtered branches).
+    pub fn total_rows(&self) -> usize {
+        let has_create = !self.input.trim().is_empty();
+        let base = self.filtered_indices.len();
+        if has_create { 1 + base } else { base }
     }
 
     pub fn input_matches_existing(&self) -> bool {

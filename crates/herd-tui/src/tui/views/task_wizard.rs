@@ -164,7 +164,7 @@ impl View for TaskWizardView {
                 if step == WizardStep::BranchPicker =>
             {
                 let bp = &mut state.task_wizard.branch_picker;
-                let max = bp.filtered_indices.len().saturating_sub(1);
+                let max = bp.total_rows().saturating_sub(1);
                 bp.selected = (bp.selected + 1).min(max);
                 true
             }
@@ -325,16 +325,26 @@ fn render_branch_picker(
         },
     ]);
     let help_line = Line::from(Span::styled(
-        "  Type a branch name or filter the list below. Enter uses your typed text.",
+        "  Type to create/filter. ↓ to pick existing. 🌿=worktree 🌐=remote",
         theme.dimmed(),
     ));
     frame.render_widget(Paragraph::new(vec![input_line, help_line]), sub[0]);
 
-    // Branch list
+    // Branch list — when input is non-empty, row 0 is always "✨ Create: {input}"
     let visible_height = sub[1].height as usize;
-    let total = bp.filtered_indices.len();
+    let typed = bp.input.trim();
+    let has_create_row = !typed.is_empty();
 
-    let scroll_offset = if total == 0 {
+    // The list is: [create row (if has_create_row)] + [filtered branches]
+    // selected=0 when has_create_row → create option
+    // selected=0 when !has_create_row → first filtered branch
+    let total_rows = if has_create_row {
+        1 + bp.filtered_indices.len()
+    } else {
+        bp.filtered_indices.len()
+    };
+
+    let scroll_offset = if total_rows == 0 {
         0
     } else if bp.selected >= visible_height {
         bp.selected - visible_height + 1
@@ -343,23 +353,46 @@ fn render_branch_picker(
     };
 
     let mut items: Vec<ListItem> = Vec::new();
+    let mut row_idx = 0;
 
-    for (display_idx, &branch_idx) in bp
-        .filtered_indices
-        .iter()
-        .enumerate()
-        .skip(scroll_offset)
-        .take(visible_height)
-    {
+    // Row 0: create option (only when user has typed something)
+    if has_create_row && row_idx >= scroll_offset && items.len() < visible_height {
+        let is_selected = bp.selected == 0;
+        let icon = if is_selected { "▸" } else { " " };
+        let style = if is_selected { theme.selected() } else { theme.base() };
+        items.push(ListItem::new(Line::from(vec![
+            Span::styled(format!("  {icon} "), style),
+            Span::styled("✨ ", style),
+            Span::styled(
+                format!("Create new branch \"{}\"", typed),
+                style.add_modifier(Modifier::BOLD),
+            ),
+        ])));
+    }
+    row_idx += if has_create_row { 1 } else { 0 };
+
+    // Filtered branches
+    for (fi, &branch_idx) in bp.filtered_indices.iter().enumerate() {
+        let abs_row = row_idx + fi;
+        if abs_row < scroll_offset {
+            continue;
+        }
+        if items.len() >= visible_height {
+            break;
+        }
+
         let branch = &bp.all_branches[branch_idx];
-        let is_selected = display_idx == bp.selected;
+        let is_selected = bp.selected == abs_row;
         let icon = if is_selected { "▸" } else { " " };
         let style = if is_selected { theme.selected() } else { theme.base() };
 
         let mut spans = vec![Span::styled(format!("  {icon} "), style)];
 
+        // Icon: 🌿 = has worktree, 🌐 = remote only, (blank) = local without worktree
         if branch.worktree_path.is_some() {
             spans.push(Span::styled("🌿 ", style));
+        } else if branch.is_remote {
+            spans.push(Span::styled("🌐 ", style));
         } else {
             spans.push(Span::styled("   ", style));
         }
@@ -380,17 +413,14 @@ fn render_branch_picker(
         items.push(ListItem::new(Line::from(spans)));
     }
 
-    if items.is_empty() && !bp.input.is_empty() {
-        let create_msg = format!("  ✨ \"{}\" — will create new branch", bp.input);
-        items.push(ListItem::new(Line::from(Span::styled(
-            create_msg,
-            ratatui::style::Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ))));
-    } else if items.is_empty() && bp.loading {
+    if items.is_empty() && bp.loading {
         items.push(ListItem::new(Line::from(Span::styled(
             "  Loading branches…",
+            theme.dimmed(),
+        ))));
+    } else if items.is_empty() {
+        items.push(ListItem::new(Line::from(Span::styled(
+            "  Type a branch name to get started.",
             theme.dimmed(),
         ))));
     }
@@ -500,21 +530,37 @@ fn advance_from_project(state: &mut AppState, action_tx: &mpsc::UnboundedSender<
     state.task_wizard.step = WizardStep::BranchPicker;
 }
 
-/// Enter uses typed text directly. Arrow-down selects from list.
+/// Enter on selected row: row 0 (when input non-empty) = create new branch,
+/// row 1+ = pick existing branch. When input is empty, selection maps directly
+/// to filtered branches.
 fn advance_from_branch_picker(state: &mut AppState) {
     let bp = &state.task_wizard.branch_picker;
     let typed = bp.input.trim().to_string();
+    let has_create_row = !typed.is_empty();
 
-    if !typed.is_empty() {
+    if has_create_row && bp.selected == 0 {
+        // "Create new branch" selected — use typed text
         let existing = bp.all_branches.iter().find(|b| b.name == typed);
         state.task_wizard.using_existing_worktree =
             existing.map_or(false, |b| b.worktree_path.is_some());
         state.task_wizard.branch_name = typed;
-    } else if let Some(branch) = bp.selected_branch() {
-        state.task_wizard.using_existing_worktree = branch.worktree_path.is_some();
-        state.task_wizard.branch_name = branch.name.clone();
     } else {
-        return;
+        // Picking an existing branch from the list
+        let branch_list_idx = if has_create_row {
+            bp.selected - 1
+        } else {
+            bp.selected
+        };
+        if let Some(&real_idx) = bp.filtered_indices.get(branch_list_idx) {
+            if let Some(branch) = bp.all_branches.get(real_idx) {
+                state.task_wizard.using_existing_worktree = branch.worktree_path.is_some();
+                state.task_wizard.branch_name = branch.name.clone();
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
     }
 
     state.task_wizard.step = WizardStep::InitialPrompt;
