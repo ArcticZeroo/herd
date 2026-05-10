@@ -13,13 +13,14 @@ use crate::tui::theme::Theme;
 
 use super::View;
 
+// ── Marker: file rewritten for unified branch picker ──
+
 #[derive(Debug, Default)]
 pub struct TaskWizardView;
 
 impl View for TaskWizardView {
     fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
         let panel = centered_rect(60, 70, area);
-
         let step = state.task_wizard.step;
 
         let chunks = Layout::default()
@@ -27,9 +28,13 @@ impl View for TaskWizardView {
             .constraints([Constraint::Length(3), Constraint::Min(5), Constraint::Length(1)])
             .split(panel);
 
-        // Step indicator — show logical steps (skip worktree if no worktrees)
-        let visible_steps = visible_step_labels(&state.task_wizard);
-        let step_spans: Vec<Span> = visible_steps
+        // Step indicator breadcrumb
+        let all_steps = [
+            (WizardStep::SelectProject, "Project"),
+            (WizardStep::BranchPicker, "Branch"),
+            (WizardStep::InitialPrompt, "Prompt"),
+        ];
+        let step_spans: Vec<Span> = all_steps
             .iter()
             .enumerate()
             .flat_map(|(i, (ws, label))| {
@@ -42,7 +47,7 @@ impl View for TaskWizardView {
                 } else {
                     theme.dimmed()
                 };
-                let last = i == visible_steps.len() - 1;
+                let last = i == all_steps.len() - 1;
                 vec![
                     Span::styled(format!(" {}. {} ", i + 1, label), style),
                     Span::raw(if last { "" } else { " → " }),
@@ -68,11 +73,8 @@ impl View for TaskWizardView {
             WizardStep::SelectProject => {
                 render_project_list(frame, chunks[1], state, theme, content_block);
             }
-            WizardStep::SelectWorktree => {
-                render_worktree_list(frame, chunks[1], state, theme, content_block);
-            }
-            WizardStep::BranchName => {
-                render_branch_input(frame, chunks[1], state, theme, content_block);
+            WizardStep::BranchPicker => {
+                render_branch_picker(frame, chunks[1], state, theme, content_block);
             }
             WizardStep::InitialPrompt => {
                 render_prompt_summary(frame, chunks[1], state, theme, content_block);
@@ -98,20 +100,13 @@ impl View for TaskWizardView {
                 Span::styled(format!("[{}]", K::ESC), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" cancel", theme.dimmed()),
             ]),
-            WizardStep::SelectWorktree => {
+            WizardStep::BranchPicker => {
                 let mut h = vec![
-                    Span::styled(" [↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
+                    Span::styled(" type to filter  ", theme.dimmed()),
+                    Span::styled("[↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" select  ", theme.dimmed()),
                     Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
-                    Span::styled(" next  ", theme.dimmed()),
-                ];
-                h.extend(back_hints());
-                Line::from(h)
-            }
-            WizardStep::BranchName => {
-                let mut h = vec![
-                    Span::styled(format!(" [{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
-                    Span::styled(" next  ", theme.dimmed()),
+                    Span::styled(" use typed / selected  ", theme.dimmed()),
                 ];
                 h.extend(back_hints());
                 Line::from(h)
@@ -137,19 +132,17 @@ impl View for TaskWizardView {
         let step = state.task_wizard.step;
 
         match (key.modifiers, key.code) {
-            // Esc: always close the wizard
             (KeyModifiers::NONE, KeyCode::Esc) => {
                 let _ = action_tx.send(Action::PopView);
                 true
             }
 
-            // Shift+Tab: go back one step
             (KeyModifiers::SHIFT, KeyCode::BackTab) if step != WizardStep::SelectProject => {
                 go_back(state);
                 true
             }
 
-            // Project selection: up/down
+            // ── SelectProject ──
             (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down)
                 if step == WizardStep::SelectProject =>
             {
@@ -166,21 +159,35 @@ impl View for TaskWizardView {
                 true
             }
 
-            // Worktree selection: up/down
-            (KeyModifiers::NONE, KeyCode::Down | KeyCode::Char('j'))
-                if step == WizardStep::SelectWorktree =>
+            // ── BranchPicker: arrows navigate the list ──
+            (KeyModifiers::NONE, KeyCode::Down)
+                if step == WizardStep::BranchPicker =>
             {
-                // +1 for "Create new branch" option
-                let max = state.task_wizard.worktrees.len();
-                state.task_wizard.selected_worktree =
-                    (state.task_wizard.selected_worktree + 1).min(max);
+                let bp = &mut state.task_wizard.branch_picker;
+                let max = bp.filtered_indices.len().saturating_sub(1);
+                bp.selected = (bp.selected + 1).min(max);
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Up | KeyCode::Char('k'))
-                if step == WizardStep::SelectWorktree =>
+            (KeyModifiers::NONE, KeyCode::Up)
+                if step == WizardStep::BranchPicker =>
             {
-                state.task_wizard.selected_worktree =
-                    state.task_wizard.selected_worktree.saturating_sub(1);
+                state.task_wizard.branch_picker.selected =
+                    state.task_wizard.branch_picker.selected.saturating_sub(1);
+                true
+            }
+
+            // ── BranchPicker: text input ──
+            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(c))
+                if step == WizardStep::BranchPicker =>
+            {
+                let c = if c == ' ' { '-' } else { c };
+                state.task_wizard.branch_picker.input.push(c);
+                state.task_wizard.branch_picker.refilter();
+                true
+            }
+            (KeyModifiers::NONE, KeyCode::Backspace) if step == WizardStep::BranchPicker => {
+                state.task_wizard.branch_picker.input.pop();
+                state.task_wizard.branch_picker.refilter();
                 true
             }
 
@@ -191,34 +198,16 @@ impl View for TaskWizardView {
                         if state.task_wizard.selected_project.is_some()
                             && !state.projects.is_empty()
                         {
-                            advance_from_project(state);
+                            advance_from_project(state, action_tx);
                         }
                     }
-                    WizardStep::SelectWorktree => {
-                        advance_from_worktree(state);
-                    }
-                    WizardStep::BranchName => {
-                        if !state.task_wizard.branch_name.trim().is_empty() {
-                            state.task_wizard.step = WizardStep::InitialPrompt;
-                        }
+                    WizardStep::BranchPicker => {
+                        advance_from_branch_picker(state);
                     }
                     WizardStep::InitialPrompt => {
                         submit_task(state, action_tx);
                     }
                 }
-                true
-            }
-
-            // Text input for branch name
-            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(c))
-                if step == WizardStep::BranchName =>
-            {
-                let c = if c == ' ' { '-' } else { c };
-                state.task_wizard.branch_name.push(c);
-                true
-            }
-            (KeyModifiers::NONE, KeyCode::Backspace) if step == WizardStep::BranchName => {
-                state.task_wizard.branch_name.pop();
                 true
             }
 
@@ -299,77 +288,114 @@ fn render_project_list(
     }
 }
 
-fn render_worktree_list(
+fn render_branch_picker(
     frame: &mut Frame,
     area: Rect,
     state: &AppState,
     theme: &Theme,
     block: Block,
 ) {
-    let wiz = &state.task_wizard;
+    let bp = &state.task_wizard.branch_picker;
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sub = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(1)])
+        .split(inner);
+
+    // Input line
+    let input_line = Line::from(vec![
+        Span::styled("  🔍 ", theme.dimmed()),
+        Span::styled(
+            &bp.input,
+            ratatui::style::Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::UNDERLINED),
+        ),
+        Span::styled("▎", ratatui::style::Style::default().fg(theme.accent)),
+        if bp.loading {
+            Span::styled("  ⏳ loading branches…", theme.dimmed())
+        } else {
+            Span::styled(
+                format!("  ({} branches)", bp.filtered_indices.len()),
+                theme.dimmed(),
+            )
+        },
+    ]);
+    let help_line = Line::from(Span::styled(
+        "  Type a branch name or filter the list below. Enter uses your typed text.",
+        theme.dimmed(),
+    ));
+    frame.render_widget(Paragraph::new(vec![input_line, help_line]), sub[0]);
+
+    // Branch list
+    let visible_height = sub[1].height as usize;
+    let total = bp.filtered_indices.len();
+
+    let scroll_offset = if total == 0 {
+        0
+    } else if bp.selected >= visible_height {
+        bp.selected - visible_height + 1
+    } else {
+        0
+    };
+
     let mut items: Vec<ListItem> = Vec::new();
 
-    // Option 0: create new branch
-    let sel = wiz.selected_worktree == 0;
-    let icon = if sel { "▸" } else { " " };
-    let style = if sel { theme.selected() } else { theme.base() };
-    items.push(ListItem::new(Line::from(vec![
-        Span::styled(format!("  {icon} "), style),
-        Span::styled("✨ Create new branch", style.add_modifier(Modifier::BOLD)),
-    ])));
+    for (display_idx, &branch_idx) in bp
+        .filtered_indices
+        .iter()
+        .enumerate()
+        .skip(scroll_offset)
+        .take(visible_height)
+    {
+        let branch = &bp.all_branches[branch_idx];
+        let is_selected = display_idx == bp.selected;
+        let icon = if is_selected { "▸" } else { " " };
+        let style = if is_selected { theme.selected() } else { theme.base() };
 
-    // Existing worktrees
-    for (i, wt) in wiz.worktrees.iter().enumerate() {
-        let idx = i + 1;
-        let sel = wiz.selected_worktree == idx;
-        let icon = if sel { "▸" } else { " " };
-        let style = if sel { theme.selected() } else { theme.base() };
-        let branch_label = wt
-            .branch
-            .as_deref()
-            .unwrap_or("(detached)");
-        let path_str = wt.path.to_string_lossy();
-        items.push(ListItem::new(Line::from(vec![
-            Span::styled(format!("  {icon} "), style),
-            Span::styled("🌿 ", style),
-            Span::styled(branch_label, style.add_modifier(Modifier::BOLD)),
-            Span::styled(format!("  {path_str}"), style.fg(theme.fg_dim)),
-        ])));
+        let mut spans = vec![Span::styled(format!("  {icon} "), style)];
+
+        if branch.worktree_path.is_some() {
+            spans.push(Span::styled("🌿 ", style));
+        } else {
+            spans.push(Span::styled("   ", style));
+        }
+
+        spans.push(Span::styled(&branch.name, style.add_modifier(Modifier::BOLD)));
+
+        if branch.is_remote {
+            spans.push(Span::styled("  (remote)", style.fg(theme.fg_dim)));
+        }
+
+        if let Some(ref wt_path) = branch.worktree_path {
+            spans.push(Span::styled(
+                format!("  {}", wt_path.display()),
+                style.fg(theme.fg_dim),
+            ));
+        }
+
+        items.push(ListItem::new(Line::from(spans)));
     }
 
-    frame.render_widget(List::new(items).block(block), area);
-}
+    if items.is_empty() && !bp.input.is_empty() {
+        let create_msg = format!("  ✨ \"{}\" — will create new branch", bp.input);
+        items.push(ListItem::new(Line::from(Span::styled(
+            create_msg,
+            ratatui::style::Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ))));
+    } else if items.is_empty() && bp.loading {
+        items.push(ListItem::new(Line::from(Span::styled(
+            "  Loading branches…",
+            theme.dimmed(),
+        ))));
+    }
 
-fn render_branch_input(
-    frame: &mut Frame,
-    area: Rect,
-    state: &AppState,
-    theme: &Theme,
-    block: Block,
-) {
-    let content = vec![
-        Line::from(""),
-        Line::from(vec![
-            Span::styled("  Branch name: ", theme.dimmed()),
-            Span::styled(
-                &state.task_wizard.branch_name,
-                ratatui::style::Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::UNDERLINED),
-            ),
-            Span::styled("▎", ratatui::style::Style::default().fg(theme.accent)),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  A git worktree will be created for this branch.",
-            theme.dimmed(),
-        )),
-        Line::from(Span::styled(
-            "  This is also used as the task name.",
-            theme.dimmed(),
-        )),
-    ];
-    frame.render_widget(Paragraph::new(content).block(block), area);
+    frame.render_widget(List::new(items), sub[1]);
 }
 
 fn render_prompt_summary(
@@ -395,7 +421,7 @@ fn render_prompt_summary(
     let wt_label = if state.task_wizard.using_existing_worktree {
         "existing worktree"
     } else {
-        "new worktree"
+        "new branch/worktree"
     };
 
     let content = vec![
@@ -451,8 +477,7 @@ fn render_prompt_summary(
 
 // ── Step navigation helpers ──────────────────────────────────────
 
-/// After selecting a project, detect worktrees and decide next step.
-fn advance_from_project(state: &mut AppState) {
+fn advance_from_project(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) {
     let idx = match state.task_wizard.selected_project {
         Some(i) => i,
         None => return,
@@ -462,96 +487,58 @@ fn advance_from_project(state: &mut AppState) {
         None => return,
     };
 
-    // Detect worktrees from the project's working_dir
-    let worktrees = if let Some(ref wd) = project.working_dir {
-        herd_core::git_detect::git_detect_worktrees(wd)
-    } else {
-        vec![]
-    };
+    state.task_wizard.branch_picker = Default::default();
+    state.task_wizard.branch_name.clear();
+    state.task_wizard.using_existing_worktree = false;
 
-    // Filter out the main worktree (bare or matches working_dir) to only show extras
-    let extras: Vec<_> = worktrees
-        .into_iter()
-        .filter(|wt| !wt.is_bare)
-        .filter(|wt| {
-            // Keep worktrees whose path differs from the project root
-            if let Some(ref wd) = project.working_dir {
-                wt.path != *wd
-            } else {
-                true
-            }
-        })
-        .collect();
-
-    if extras.is_empty() {
-        // No existing worktrees — skip straight to BranchName
-        state.task_wizard.worktrees = vec![];
-        state.task_wizard.step = WizardStep::BranchName;
-    } else {
-        state.task_wizard.worktrees = extras;
-        state.task_wizard.selected_worktree = 0;
-        state.task_wizard.step = WizardStep::SelectWorktree;
+    if let Some(ref wd) = project.working_dir {
+        let _ = action_tx.send(Action::FetchBranches {
+            git_root: wd.clone(),
+        });
     }
+
+    state.task_wizard.step = WizardStep::BranchPicker;
 }
 
-/// From worktree picker: either go to BranchName or skip to InitialPrompt.
-fn advance_from_worktree(state: &mut AppState) {
-    if state.task_wizard.selected_worktree == 0 {
-        // "Create new branch" chosen
-        state.task_wizard.using_existing_worktree = false;
-        state.task_wizard.branch_name.clear();
-        state.task_wizard.step = WizardStep::BranchName;
+/// Enter uses typed text directly. Arrow-down selects from list.
+fn advance_from_branch_picker(state: &mut AppState) {
+    let bp = &state.task_wizard.branch_picker;
+    let typed = bp.input.trim().to_string();
+
+    if !typed.is_empty() {
+        let existing = bp.all_branches.iter().find(|b| b.name == typed);
+        state.task_wizard.using_existing_worktree =
+            existing.map_or(false, |b| b.worktree_path.is_some());
+        state.task_wizard.branch_name = typed;
+    } else if let Some(branch) = bp.selected_branch() {
+        state.task_wizard.using_existing_worktree = branch.worktree_path.is_some();
+        state.task_wizard.branch_name = branch.name.clone();
     } else {
-        // Existing worktree chosen — use its branch as the task name
-        let wt_idx = state.task_wizard.selected_worktree - 1;
-        if let Some(wt) = state.task_wizard.worktrees.get(wt_idx) {
-            let branch = wt.branch.clone().unwrap_or_else(|| {
-                // Fallback: use last component of worktree path
-                wt.path
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "task".to_string())
-            });
-            state.task_wizard.branch_name = branch;
-            state.task_wizard.using_existing_worktree = true;
-            state.task_wizard.step = WizardStep::InitialPrompt;
-        }
+        return;
     }
+
+    state.task_wizard.step = WizardStep::InitialPrompt;
 }
 
-/// Go back one step, with special handling for the worktree skip.
 fn go_back(state: &mut AppState) {
     match state.task_wizard.step {
         WizardStep::SelectProject => {}
-        WizardStep::SelectWorktree => {
+        WizardStep::BranchPicker => {
             state.task_wizard.step = WizardStep::SelectProject;
         }
-        WizardStep::BranchName => {
-            if state.task_wizard.worktrees.is_empty() {
-                // Worktree step was skipped — go back to project
-                state.task_wizard.step = WizardStep::SelectProject;
-            } else {
-                state.task_wizard.step = WizardStep::SelectWorktree;
-            }
-        }
         WizardStep::InitialPrompt => {
-            if state.task_wizard.using_existing_worktree {
-                // Came from worktree picker, go back there
-                state.task_wizard.step = WizardStep::SelectWorktree;
-            } else if state.task_wizard.worktrees.is_empty() {
-                state.task_wizard.step = WizardStep::BranchName;
-            } else {
-                state.task_wizard.step = WizardStep::BranchName;
-            }
+            state.task_wizard.step = WizardStep::BranchPicker;
         }
     }
 }
 
-/// Submit the task creation request.
 fn submit_task(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) {
     if let Some(idx) = state.task_wizard.selected_project {
         if let Some(project) = state.projects.get(idx) {
             let branch = state.task_wizard.branch_name.trim().to_string();
+            if branch.is_empty() {
+                return;
+            }
             let req = CreateTaskRequest {
                 project_id: project.id,
                 name: branch.clone(),
@@ -567,24 +554,6 @@ fn submit_task(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
             let _ = action_tx.send(Action::PopView);
         }
     }
-}
-
-/// Build the step labels shown in the breadcrumb bar, skipping hidden steps.
-fn visible_step_labels(
-    wiz: &crate::tui::state::TaskWizardState,
-) -> Vec<(WizardStep, &'static str)> {
-    let mut steps = vec![(WizardStep::SelectProject, "Project")];
-
-    if !wiz.worktrees.is_empty() {
-        steps.push((WizardStep::SelectWorktree, "Worktree"));
-    }
-
-    if !wiz.using_existing_worktree {
-        steps.push((WizardStep::BranchName, "Branch"));
-    }
-
-    steps.push((WizardStep::InitialPrompt, "Prompt"));
-    steps
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {

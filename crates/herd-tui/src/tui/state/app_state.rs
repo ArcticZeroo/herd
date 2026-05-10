@@ -131,29 +131,76 @@ pub struct TaskWizardState {
     pub selected_project: Option<usize>,
     pub branch_name: String,
     pub initial_prompt: String,
-    /// Detected worktrees for selected project (populated after project selection).
-    pub worktrees: Vec<GitWorktree>,
-    /// Index into worktrees list; 0 = "Create new branch", 1.. = existing worktrees.
-    pub selected_worktree: usize,
-    /// When true, user chose an existing worktree (skip BranchName step).
+    /// Branch picker state (populated async after project selection).
+    pub branch_picker: BranchPickerState,
+    /// When true, an existing worktree will be reused (no creation needed).
     pub using_existing_worktree: bool,
+}
+
+/// State for the fzf-style branch picker.
+#[derive(Debug, Default)]
+pub struct BranchPickerState {
+    /// All known branches (populated async).
+    pub all_branches: Vec<herd_core::git_detect::BranchInfo>,
+    /// True while the background fetch is in progress.
+    pub loading: bool,
+    /// Filtered view indices into `all_branches`.
+    pub filtered_indices: Vec<usize>,
+    /// Selected index within `filtered_indices`.
+    pub selected: usize,
+    /// The text the user has typed (doubles as filter and new-branch name).
+    pub input: String,
+}
+
+impl BranchPickerState {
+    pub fn refilter(&mut self) {
+        let query = self.input.to_lowercase();
+        if query.is_empty() {
+            self.filtered_indices = (0..self.all_branches.len()).collect();
+        } else {
+            self.filtered_indices = self
+                .all_branches
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.name.to_lowercase().contains(&query))
+                .map(|(i, _)| i)
+                .collect();
+        }
+        if self.filtered_indices.is_empty() {
+            self.selected = 0;
+        } else {
+            self.selected = self.selected.min(self.filtered_indices.len() - 1);
+        }
+    }
+
+    pub fn input_matches_existing(&self) -> bool {
+        let q = self.input.trim();
+        if q.is_empty() {
+            return false;
+        }
+        self.all_branches.iter().any(|b| b.name == q)
+    }
+
+    pub fn selected_branch(&self) -> Option<&herd_core::git_detect::BranchInfo> {
+        self.filtered_indices
+            .get(self.selected)
+            .and_then(|&idx| self.all_branches.get(idx))
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WizardStep {
     #[default]
     SelectProject,
-    SelectWorktree,
-    BranchName,
+    BranchPicker,
     InitialPrompt,
 }
 
 impl WizardStep {
     pub fn next(self) -> Option<Self> {
         match self {
-            Self::SelectProject => Some(Self::SelectWorktree),
-            Self::SelectWorktree => Some(Self::BranchName),
-            Self::BranchName => Some(Self::InitialPrompt),
+            Self::SelectProject => Some(Self::BranchPicker),
+            Self::BranchPicker => Some(Self::InitialPrompt),
             Self::InitialPrompt => None,
         }
     }
@@ -161,17 +208,15 @@ impl WizardStep {
     pub fn prev(self) -> Option<Self> {
         match self {
             Self::SelectProject => None,
-            Self::SelectWorktree => Some(Self::SelectProject),
-            Self::BranchName => Some(Self::SelectWorktree),
-            Self::InitialPrompt => Some(Self::SelectWorktree),
+            Self::BranchPicker => Some(Self::SelectProject),
+            Self::InitialPrompt => Some(Self::BranchPicker),
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
             Self::SelectProject => "Select Project",
-            Self::SelectWorktree => "Worktree",
-            Self::BranchName => "Branch Name",
+            Self::BranchPicker => "Branch",
             Self::InitialPrompt => "Initial Prompt",
         }
     }

@@ -191,6 +191,91 @@ fn parse_worktree_porcelain(output: &str) -> Vec<GitWorktree> {
     worktrees
 }
 
+/// Information about a git branch, enriched with worktree presence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BranchInfo {
+    /// Short branch name (e.g. "feature-x", not "refs/heads/feature-x").
+    pub name: String,
+    /// Whether this is a remote-tracking branch (e.g. origin/feature-x).
+    pub is_remote: bool,
+    /// If a worktree exists for this branch, its path.
+    pub worktree_path: Option<PathBuf>,
+}
+
+/// List all branches (local + remote) for a git repo, annotated with worktree info.
+///
+/// Runs `git branch -a --no-color` and cross-references with `git worktree list`.
+/// Remote branches that also exist locally are deduplicated (local wins).
+pub fn git_list_branches(path: &Path) -> Vec<BranchInfo> {
+    let output = match Command::new("git")
+        .args(["branch", "-a", "--no-color"])
+        .current_dir(path)
+        .output()
+    {
+        Ok(o) if o.status.success() => o,
+        _ => return vec![],
+    };
+
+    let stdout = match String::from_utf8(output.stdout) {
+        Ok(s) => s,
+        Err(_) => return vec![],
+    };
+
+    // Build worktree lookup: branch_name → worktree_path
+    let worktrees = git_detect_worktrees(path);
+    let wt_map: HashMap<String, PathBuf> = worktrees
+        .into_iter()
+        .filter_map(|wt| wt.branch.map(|b| (b, wt.path)))
+        .collect();
+
+    let mut seen_local: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut branches = Vec::new();
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let name_part = trimmed.strip_prefix("* ").unwrap_or(trimmed);
+        if name_part.contains("HEAD") && name_part.contains("->") {
+            continue;
+        }
+
+        let (short_name, is_remote) = if let Some(rest) = name_part.strip_prefix("remotes/") {
+            if let Some((_remote, branch)) = rest.split_once('/') {
+                (branch.to_string(), true)
+            } else {
+                continue;
+            }
+        } else {
+            (name_part.to_string(), false)
+        };
+
+        if !is_remote {
+            seen_local.insert(short_name.clone());
+        }
+
+        branches.push(BranchInfo {
+            worktree_path: wt_map.get(&short_name).cloned(),
+            name: short_name,
+            is_remote,
+        });
+    }
+
+    // Deduplicate: remove remote entries that have a local counterpart
+    branches.retain(|b| !b.is_remote || !seen_local.contains(&b.name));
+
+    // Sort: local first, then alphabetical
+    branches.sort_by(|a, b| {
+        a.is_remote
+            .cmp(&b.is_remote)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    branches
+}
+
 /// Detect worktrees grouped by project git roots.
 /// Returns a map from project name to detected worktrees.
 pub fn detect_worktrees_for_roots(git_roots: &[PathBuf]) -> HashMap<String, Vec<GitWorktree>> {

@@ -433,18 +433,18 @@ mod tests {
         assert_eq!(app.state.task_wizard.selected_project, Some(0));
 
         // Press Enter to confirm project selection.
-        // Since the test project has no working_dir, worktree detection returns empty →
-        // wizard skips SelectWorktree and jumps to BranchName.
+        // Since the test project has no working_dir, branch fetch returns empty →
+        // wizard goes to BranchPicker.
         app.send_key(KeyCode::Enter);
-        assert_eq!(app.state.task_wizard.step, WizardStep::BranchName);
+        assert_eq!(app.state.task_wizard.step, WizardStep::BranchPicker);
 
-        // Type a branch name.
+        // Type a branch name into the picker input.
         for c in "my-feature".chars() {
             app.send_char(c);
         }
-        assert_eq!(app.state.task_wizard.branch_name, "my-feature");
+        assert_eq!(app.state.task_wizard.branch_picker.input, "my-feature");
 
-        // Advance to InitialPrompt.
+        // Advance to InitialPrompt (Enter uses typed text).
         app.send_key(KeyCode::Enter);
         assert_eq!(app.state.task_wizard.step, WizardStep::InitialPrompt);
 
@@ -510,11 +510,11 @@ mod tests {
         app.drain_actions().await;
         assert_eq!(app.state.task_wizard.step, WizardStep::SelectProject);
 
-        // Advance to BranchName (project has no working_dir → skips worktree).
+        // Advance to BranchPicker (project has no working_dir → empty branch list).
         app.send_key(KeyCode::Enter);
-        assert_eq!(app.state.task_wizard.step, WizardStep::BranchName);
+        assert_eq!(app.state.task_wizard.step, WizardStep::BranchPicker);
 
-        // Shift+Tab goes back. Since worktrees were skipped, it returns to SelectProject.
+        // Shift+Tab goes back to SelectProject.
         app.send_key_mod(KeyModifiers::SHIFT, KeyCode::BackTab);
         assert_eq!(app.state.task_wizard.step, WizardStep::SelectProject);
     }

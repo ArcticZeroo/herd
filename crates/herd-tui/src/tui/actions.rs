@@ -15,6 +15,10 @@ pub enum Action {
     LoadDashboard,
     LoadProjects,
     SearchTasks(String),
+    /// Async branch fetch for the wizard's branch picker.
+    FetchBranches {
+        git_root: std::path::PathBuf,
+    },
 
     // Data results
     DashboardLoaded {
@@ -27,6 +31,7 @@ pub enum Action {
         task_id: TaskId,
         lines: Vec<String>,
     },
+    BranchesLoaded(Vec<herd_core::git_detect::BranchInfo>),
 
     // Task mutations
     CreateTask(CreateTaskRequest),
@@ -172,6 +177,23 @@ impl ActionHandler {
             }
             Action::AgentOutputLoaded { task_id, lines } => {
                 state.agent_output.insert(task_id, lines);
+            }
+            Action::BranchesLoaded(branches) => {
+                state.task_wizard.branch_picker.all_branches = branches;
+                state.task_wizard.branch_picker.loading = false;
+                state.task_wizard.branch_picker.refilter();
+            }
+            Action::FetchBranches { git_root } => {
+                let tx = state.action_tx.clone();
+                state.task_wizard.branch_picker.loading = true;
+                tokio::spawn(async move {
+                    let branches = tokio::task::spawn_blocking(move || {
+                        herd_core::git_detect::git_list_branches(&git_root)
+                    })
+                    .await
+                    .unwrap_or_default();
+                    let _ = tx.send(Action::BranchesLoaded(branches));
+                });
             }
 
             Action::CreateTask(req) => {
@@ -422,6 +444,7 @@ fn summary(action: &Action) -> String {
         Action::LoadDashboard => "LoadDashboard".into(),
         Action::LoadProjects => "LoadProjects".into(),
         Action::SearchTasks(q) => format!("SearchTasks({q})"),
+        Action::FetchBranches { git_root } => format!("FetchBranches({})", git_root.display()),
         Action::DashboardLoaded { projects, tasks } => {
             format!("DashboardLoaded({} projects, {} tasks)", projects.len(), tasks.len())
         }
@@ -430,6 +453,7 @@ fn summary(action: &Action) -> String {
         Action::AgentOutputLoaded { task_id, lines } => {
             format!("AgentOutput({task_id}, {} lines)", lines.len())
         }
+        Action::BranchesLoaded(b) => format!("BranchesLoaded({} branches)", b.len()),
         Action::CreateTask(req) => format!("CreateTask({})", req.name),
         Action::SetTaskStatus(id, s) => format!("SetTaskStatus({id}, {s:?})"),
         Action::DeleteTask(id) => format!("DeleteTask({id})"),

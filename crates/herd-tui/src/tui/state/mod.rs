@@ -63,14 +63,12 @@ mod tests {
 
     #[test]
     fn test_wizard_step_navigation() {
-        assert_eq!(WizardStep::SelectProject.next(), Some(WizardStep::SelectWorktree));
-        assert_eq!(WizardStep::SelectWorktree.next(), Some(WizardStep::BranchName));
-        assert_eq!(WizardStep::BranchName.next(), Some(WizardStep::InitialPrompt));
+        assert_eq!(WizardStep::SelectProject.next(), Some(WizardStep::BranchPicker));
+        assert_eq!(WizardStep::BranchPicker.next(), Some(WizardStep::InitialPrompt));
         assert_eq!(WizardStep::InitialPrompt.next(), None);
 
-        assert_eq!(WizardStep::InitialPrompt.prev(), Some(WizardStep::SelectWorktree));
-        assert_eq!(WizardStep::BranchName.prev(), Some(WizardStep::SelectWorktree));
-        assert_eq!(WizardStep::SelectWorktree.prev(), Some(WizardStep::SelectProject));
+        assert_eq!(WizardStep::InitialPrompt.prev(), Some(WizardStep::BranchPicker));
+        assert_eq!(WizardStep::BranchPicker.prev(), Some(WizardStep::SelectProject));
         assert_eq!(WizardStep::SelectProject.prev(), None);
     }
 
