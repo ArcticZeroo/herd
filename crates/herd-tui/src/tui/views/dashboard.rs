@@ -212,7 +212,7 @@ impl DashboardView {
 
         if items.is_empty() {
             items.push(ListItem::new(Span::styled(
-                "  No tasks. Press [n] to create one.",
+                format!("  No tasks. Press [{}] to create one.", crate::tui::keybindings::keys::NEW_TASK),
                 theme.dimmed(),
             )));
         }
@@ -305,24 +305,25 @@ impl DashboardView {
             crate::tui::widgets::NotificationBar::render(frame, area, notif, theme);
             return;
         }
+        use crate::tui::keybindings::keys as K;
         let hints = Line::from(vec![
-            Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!(" [{}]", K::NEW_TASK), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" new task  ", theme.dimmed()),
-            Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" attach  ", theme.dimmed()),
-            Span::styled("[p]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("ause  ", theme.dimmed()),
-            Span::styled("[d]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled("one  ", theme.dimmed()),
-            Span::styled("[x]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!("[{}]", K::PAUSE_RESUME), ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" pause  ", theme.dimmed()),
+            Span::styled(format!("[{}]", K::MARK_DONE), ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" done  ", theme.dimmed()),
+            Span::styled(format!("[{}]", K::DELETE_TASK), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" delete  ", theme.dimmed()),
-            Span::styled("[r]", ratatui::style::Style::default().fg(theme.accent)),
-            Span::styled(" adopt session  ", theme.dimmed()),
-            Span::styled("[F5]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!("[{}]", K::ADOPT_SESSION), ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(" adopt  ", theme.dimmed()),
+            Span::styled(format!("[{}]", K::REFRESH), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" refresh  ", theme.dimmed()),
-            Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!("[{}]", K::HELP), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" help  ", theme.dimmed()),
-            Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+            Span::styled(format!("[{}]", K::QUIT), ratatui::style::Style::default().fg(theme.accent)),
             Span::styled(" quit", theme.dimmed()),
         ]);
         frame.render_widget(Paragraph::new(hints).style(theme.base()), area);

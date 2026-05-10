@@ -80,11 +80,12 @@ impl View for TaskWizardView {
         }
 
         // Hint bar
+        use crate::tui::keybindings::keys as K;
         let back_hints = || {
             vec![
-                Span::styled("[Shift+Tab]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::BACK), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" back  ", theme.dimmed()),
-                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::ESC), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" cancel", theme.dimmed()),
             ]
         };
@@ -92,16 +93,16 @@ impl View for TaskWizardView {
             WizardStep::SelectProject => Line::from(vec![
                 Span::styled(" [↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" select  ", theme.dimmed()),
-                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" next  ", theme.dimmed()),
-                Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::ESC), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" cancel", theme.dimmed()),
             ]),
             WizardStep::SelectWorktree => {
                 let mut h = vec![
                     Span::styled(" [↑/↓]", ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" select  ", theme.dimmed()),
-                    Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                    Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" next  ", theme.dimmed()),
                 ];
                 h.extend(back_hints());
@@ -109,7 +110,7 @@ impl View for TaskWizardView {
             }
             WizardStep::BranchName => {
                 let mut h = vec![
-                    Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                    Span::styled(format!(" [{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" next  ", theme.dimmed()),
                 ];
                 h.extend(back_hints());
@@ -117,7 +118,7 @@ impl View for TaskWizardView {
             }
             WizardStep::InitialPrompt => {
                 let mut h = vec![
-                    Span::styled(" [Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                    Span::styled(format!(" [{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
                     Span::styled(" create task  ", theme.dimmed()),
                 ];
                 h.extend(back_hints());

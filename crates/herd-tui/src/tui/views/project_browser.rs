@@ -124,18 +124,19 @@ impl View for ProjectBrowserView {
             ]);
             frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
         } else {
+            use crate::tui::keybindings::keys as K;
             let hints = Line::from(vec![
-                Span::styled(" [t]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!(" [{}]", K::NEW_TASK), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new task  ", theme.dimmed()),
-                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::NEW_PROJECT), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new project  ", theme.dimmed()),
-                Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::ADD_GIT_ROOT), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" add git root  ", theme.dimmed()),
-                Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::ENTER), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" expand  ", theme.dimmed()),
-                Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::HELP), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" help  ", theme.dimmed()),
-                Span::styled("[Ctrl+C]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(format!("[{}]", K::QUIT), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" quit", theme.dimmed()),
             ]);
             frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
