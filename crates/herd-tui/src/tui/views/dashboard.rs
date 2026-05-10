@@ -35,13 +35,23 @@ enum DashboardFocus {
 
 impl View for DashboardView {
     fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
+        let has_notification = state.notification.is_some();
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Min(5),
-                Constraint::Length(1),
-            ])
+            .constraints(if has_notification {
+                vec![
+                    Constraint::Length(1),      // tab bar
+                    Constraint::Min(5),         // main content
+                    Constraint::Length(1),       // notification
+                    Constraint::Length(1),       // hint bar (always visible)
+                ]
+            } else {
+                vec![
+                    Constraint::Length(1),      // tab bar
+                    Constraint::Min(5),         // main content
+                    Constraint::Length(1),       // hint bar
+                ]
+            })
             .split(area);
 
         self.render_tab_bar(frame, chunks[0], state, theme);
@@ -53,7 +63,15 @@ impl View for DashboardView {
 
         self.render_task_list(frame, main_chunks[0], state, theme);
         self.render_detail_pane(frame, main_chunks[1], state, theme);
-        self.render_hint_bar(frame, chunks[2], state, theme);
+
+        if has_notification {
+            if let Some(ref notif) = state.notification {
+                crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
+            }
+            self.render_hint_bar(frame, chunks[3], state, theme);
+        } else {
+            self.render_hint_bar(frame, chunks[2], state, theme);
+        }
     }
 
     fn handle_key(
@@ -350,7 +368,7 @@ impl DashboardView {
                     if let Some(ref msg) = task.status_message {
                         lines.push(Line::from(""));
                         lines.push(Line::from(vec![
-                            Span::styled("  ⚠ ", ratatui::style::Style::default().fg(theme.status_failed)),
+                            Span::styled("  ⚠  ", ratatui::style::Style::default().fg(theme.status_failed)),
                             Span::styled(msg.as_str(), ratatui::style::Style::default().fg(theme.status_failed)),
                         ]));
                     }
@@ -439,10 +457,6 @@ impl DashboardView {
     }
 
     fn render_hint_bar(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
-        if let Some(ref notif) = state.notification {
-            crate::tui::widgets::NotificationBar::render(frame, area, notif, theme);
-            return;
-        }
         use crate::tui::keybindings::keys as K;
         let flat = flatten_dashboard_items(state);
         let selected = flat.get(state.dashboard.selected_index);

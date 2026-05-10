@@ -39,13 +39,23 @@ impl Default for ProjectBrowserView {
 
 impl View for ProjectBrowserView {
     fn render(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
+        let has_notification = state.notification.is_some();
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Min(5),
-                Constraint::Length(1),
-            ])
+            .constraints(if has_notification {
+                vec![
+                    Constraint::Length(1),
+                    Constraint::Min(5),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                ]
+            } else {
+                vec![
+                    Constraint::Length(1),
+                    Constraint::Min(5),
+                    Constraint::Length(1),
+                ]
+            })
             .split(area);
 
         let tab_line = Line::from(vec![
@@ -108,10 +118,16 @@ impl View for ProjectBrowserView {
             self.render_project_list(frame, chunks[1], state, theme);
         }
 
-        // Hint bar
-        if let Some(ref notif) = state.notification {
-            crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
-        } else if self.picker.is_some() {
+        // Notification bar (separate row above hints)
+        if has_notification {
+            if let Some(ref notif) = state.notification {
+                crate::tui::widgets::NotificationBar::render(frame, chunks[2], notif, theme);
+            }
+        }
+
+        // Hint bar (always visible)
+        let hint_chunk = if has_notification { chunks[3] } else { chunks[2] };
+        if self.picker.is_some() {
             let hints = Line::from(vec![
                 Span::styled(" [Tab]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" complete  ", theme.dimmed()),
@@ -122,7 +138,7 @@ impl View for ProjectBrowserView {
                 Span::styled("[Esc]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" cancel", theme.dimmed()),
             ]);
-            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), hint_chunk);
         } else {
             use crate::tui::keybindings::keys as K;
             let hints = Line::from(vec![
@@ -139,7 +155,7 @@ impl View for ProjectBrowserView {
                 Span::styled(format!("[{}]", K::QUIT), ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" quit", theme.dimmed()),
             ]);
-            frame.render_widget(Paragraph::new(hints).style(theme.base()), chunks[2]);
+            frame.render_widget(Paragraph::new(hints).style(theme.base()), hint_chunk);
         }
     }
 

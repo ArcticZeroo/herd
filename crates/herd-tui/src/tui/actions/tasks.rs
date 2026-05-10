@@ -40,7 +40,7 @@ pub fn handle_set_task_status(state: &mut AppState, id: TaskId, status: TaskStat
                 // Surface status_message warnings (e.g. agent spawn failures)
                 if let Some(ref msg) = task.status_message {
                     if !msg.is_empty() {
-                        send_or_warn(&tx, Action::ShowError(format!("⚠ {msg}")));
+                        send_or_warn(&tx, Action::ShowError(format!("⚠  {msg}")));
                     }
                 }
                 send_or_warn(&tx, Action::LoadDashboard);

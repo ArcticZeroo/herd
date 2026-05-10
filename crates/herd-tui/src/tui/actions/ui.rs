@@ -30,6 +30,12 @@ pub fn handle_switch_view(
 
 pub fn handle_show_error(state: &mut AppState, msg: String) {
     state.notification = Some(crate::tui::state::Notification::error(msg));
+    // Auto-clear errors after 8 seconds
+    let tx = state.action_tx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        send_or_warn(&tx, Action::ClearNotification);
+    });
 }
 
 pub fn handle_show_notification(state: &mut AppState, msg: String) {

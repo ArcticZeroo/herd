@@ -13,7 +13,7 @@ impl NotificationBar {
     pub fn render(frame: &mut Frame, area: Rect, notification: &Notification, theme: &Theme) {
         let (icon, color) = match notification.level {
             NotificationLevel::Info => ("ℹ ", theme.notification_info),
-            NotificationLevel::Warning => ("⚠ ", theme.notification_warning),
+            NotificationLevel::Warning => ("⚠  ", theme.notification_warning),
             NotificationLevel::Error => ("✗ ", theme.notification_error),
         };
 
