@@ -77,6 +77,15 @@ impl ActionHandler {
         view_stack: &mut ViewStack,
         should_quit: &mut bool,
     ) {
+        // Log actions (skip noisy ones)
+        match &action {
+            Action::HealthCheck | Action::ClearNotification => {}
+            other => {
+                let now = chrono::Local::now().format("%H:%M:%S");
+                state.log_viewer.push_line(format!("[{now}] {:?}", summary(other)));
+            }
+        }
+
         match action {
             Action::PushView(id) => {
                 view_stack.push(id);
@@ -334,7 +343,13 @@ impl ActionHandler {
                     let tx = state.action_tx.clone();
                     tokio::spawn(async move {
                         match client.create_task(req).await {
-                            Ok(_task) => {
+                            Ok(task) => {
+                                let task_id = task.id;
+                                // Start the task (pending → active)
+                                if let Err(e) = client.set_task_status(task_id, herd_core::model::TaskStatus::Active).await {
+                                    tracing::warn!("Adopted task created but failed to start: {e}");
+                                    let _ = tx.send(Action::ShowError(format!("Adopted but failed to start: {e}")));
+                                }
                                 let _ = tx.send(Action::LoadDashboard);
                                 let _ = tx.send(Action::SwitchView(super::views::ViewId::Dashboard));
                                 let _ = tx.send(Action::ShowNotification(
@@ -395,5 +410,42 @@ impl ActionHandler {
                 *should_quit = true;
             }
         }
+    }
+}
+
+/// Produce a short human-readable summary of an action for the log viewer.
+fn summary(action: &Action) -> String {
+    match action {
+        Action::PushView(id) => format!("PushView({id:?})"),
+        Action::PopView => "PopView".into(),
+        Action::SwitchView(id) => format!("SwitchView({id:?})"),
+        Action::LoadDashboard => "LoadDashboard".into(),
+        Action::LoadProjects => "LoadProjects".into(),
+        Action::SearchTasks(q) => format!("SearchTasks({q})"),
+        Action::DashboardLoaded { projects, tasks } => {
+            format!("DashboardLoaded({} projects, {} tasks)", projects.len(), tasks.len())
+        }
+        Action::ProjectsLoaded(p) => format!("ProjectsLoaded({})", p.len()),
+        Action::TaskSearchResults(t) => format!("TaskSearchResults({})", t.len()),
+        Action::AgentOutputLoaded { task_id, lines } => {
+            format!("AgentOutput({task_id}, {} lines)", lines.len())
+        }
+        Action::CreateTask(req) => format!("CreateTask({})", req.name),
+        Action::SetTaskStatus(id, s) => format!("SetTaskStatus({id}, {s:?})"),
+        Action::DeleteTask(id) => format!("DeleteTask({id})"),
+        Action::AttachToTask(id) => format!("AttachToTask({id})"),
+        Action::OpenAgentTerminal(id) => format!("OpenAgentTerminal({id})"),
+        Action::AdoptSession { session_id, .. } => {
+            format!("AdoptSession({}…)", &session_id[..8.min(session_id.len())])
+        }
+        Action::RegisterProject { name, .. } => format!("RegisterProject({name})"),
+        Action::AddGitRootToProject { project_name, path } => {
+            format!("AddGitRoot({project_name}, {path})")
+        }
+        Action::ShowError(msg) => format!("ERROR: {msg}"),
+        Action::ShowNotification(msg) => format!("Notification: {msg}"),
+        Action::DaemonConnectionLost => "DaemonConnectionLost".into(),
+        Action::Quit => "Quit".into(),
+        Action::HealthCheck | Action::ClearNotification => unreachable!(),
     }
 }

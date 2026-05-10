@@ -194,18 +194,18 @@ impl DashboardView {
                         theme.task_status_style(&task.status),
                     ),
                     Span::styled(
-                        format!("{:<16}", task.name),
+                        &task.name,
                         ratatui::style::Style::default().fg(theme.fg),
                     ),
                     Span::styled(
-                        format!("{:<8}", format!("{:?}", task.status).to_lowercase()),
+                        format!("  {:?}", task.status).to_lowercase(),
                         theme.task_status_style(&task.status),
                     ),
                     Span::styled(
-                        format!("{:<10}", agent_label),
+                        format!("  {}", agent_label),
                         theme.agent_status_style(&task.agent_status),
                     ),
-                    Span::styled(task.time_since_activity(), theme.dimmed()),
+                    Span::styled(format!("  {}", task.time_since_activity()), theme.dimmed()),
                 ])));
             }
         }
