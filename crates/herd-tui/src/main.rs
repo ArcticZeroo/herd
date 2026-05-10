@@ -170,19 +170,19 @@ async fn main() -> Result<()> {
                 }
                 Ok(DaemonStatus::VersionMismatch { daemon_version, our_version, active_agents }) => {
                     eprintln!(
-                        "⚠ Daemon v{} is outdated (you have v{}), but {} active agent(s) prevent restart.",
+                        "⚠  Daemon v{} is outdated (you have v{}), but {} active agent(s) prevent restart.",
                         daemon_version, our_version, active_agents
                     );
                     eprintln!("  The daemon will be restarted when agents finish.");
                 }
                 Ok(DaemonStatus::ClientOutdated { daemon_version, our_version }) => {
                     eprintln!(
-                        "⚠ Your CLI (v{}) is older than the daemon (v{}). Consider updating.",
+                        "⚠  Your CLI (v{}) is older than the daemon (v{}). Consider updating.",
                         our_version, daemon_version
                     );
                 }
                 Err(e) => {
-                    eprintln!("⚠ Could not start daemon: {e}");
+                    eprintln!("⚠  Could not start daemon: {e}");
                     eprintln!("  The TUI will run but won't be able to manage tasks.");
                 }
             }
