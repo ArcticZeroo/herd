@@ -274,11 +274,11 @@ fn migrate_v4(conn: &Connection) -> Result<(), HerdError> {
     Ok(())
 }
 
-/// Migration v5: add remote_url, checkouts, main_branch columns to projects.
+/// Migration v5: add remote_url, git_roots, main_branch columns to projects.
 fn migrate_v5(conn: &Connection) -> Result<(), HerdError> {
     const V5_SQL: &str = r#"
         ALTER TABLE projects ADD COLUMN remote_url TEXT NOT NULL DEFAULT '';
-        ALTER TABLE projects ADD COLUMN checkouts TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE projects ADD COLUMN git_roots TEXT NOT NULL DEFAULT '[]';
         ALTER TABLE projects ADD COLUMN main_branch TEXT NOT NULL DEFAULT 'main';
     "#;
 

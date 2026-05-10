@@ -31,7 +31,7 @@ fn make_config(name: &str) -> ResolvedProjectConfig {
         working_dir: None,
         admin_required: false,
         max_worktrees: None,
-        checkouts: Vec::new(),
+        git_roots: Vec::new(),
         clone_base_dir: PathBuf::from("."),
         worktree_create_command: None,
         worktree_remove_command: None,
@@ -43,11 +43,11 @@ fn make_config(name: &str) -> ResolvedProjectConfig {
     }
 }
 
-fn setup_registry(project_name: &str, checkout_path: PathBuf) -> Registry {
+fn setup_registry(project_name: &str, git_root_path: PathBuf) -> Registry {
     let mut registry = Registry::default();
     let project = Project::new(project_name);
     registry.register_project(project).unwrap();
-    registry.add_checkout(project_name, checkout_path).unwrap();
+    registry.add_git_root(project_name, git_root_path).unwrap();
     registry
 }
 

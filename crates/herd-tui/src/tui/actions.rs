@@ -41,7 +41,7 @@ pub enum Action {
         remote_url: Option<String>,
         main_branch: Option<String>,
     },
-    AddCheckoutToProject {
+    AddGitRootToProject {
         project_name: String,
         path: String,
     },
@@ -188,7 +188,7 @@ impl ActionHandler {
                     }
                 });
             }
-            Action::AddCheckoutToProject { project_name, path } => {
+            Action::AddGitRootToProject { project_name, path } => {
                 let client = state.client.clone();
                 let tx = state.action_tx.clone();
                 // Find the project ID from current state
@@ -197,11 +197,11 @@ impl ActionHandler {
                     .map(|p| p.id);
                 if let Some(pid) = project_id {
                     tokio::spawn(async move {
-                        match client.add_checkout(pid, path).await {
+                        match client.add_git_root(pid, path).await {
                             Ok(_) => {
                                 let _ = tx.send(Action::LoadDashboard);
                                 let _ = tx.send(Action::ShowNotification(
-                                    format!("✓ Added checkout to '{project_name}'"),
+                                    format!("✓ Added git root to '{project_name}'"),
                                 ));
                             }
                             Err(e) => {

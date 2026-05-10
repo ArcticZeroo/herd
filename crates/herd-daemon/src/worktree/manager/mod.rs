@@ -14,7 +14,7 @@ use herd_core::model::worktree::{Worktree, WorktreeState};
 use crate::db::Database;
 use crate::project::Registry;
 use crate::worktree::git::Git;
-use crate::worktree::selector::{CheckoutSelector, DefaultCheckoutSelector};
+use crate::worktree::selector::{GitRootSelector, DefaultGitRootSelector};
 
 mod provision;
 
@@ -23,28 +23,28 @@ mod tests;
 
 /// Orchestrates the full worktree lifecycle.
 pub struct WorktreeManager {
-    selector: Box<dyn CheckoutSelector>,
+    selector: Box<dyn GitRootSelector>,
     db: Option<Arc<Database>>,
 }
 
 impl Default for WorktreeManager {
     fn default() -> Self {
         Self {
-            selector: Box::new(DefaultCheckoutSelector),
+            selector: Box::new(DefaultGitRootSelector),
             db: None,
         }
     }
 }
 
 impl WorktreeManager {
-    pub fn new(selector: Box<dyn CheckoutSelector>) -> Self {
+    pub fn new(selector: Box<dyn GitRootSelector>) -> Self {
         Self {
             selector,
             db: None,
         }
     }
 
-    pub fn with_db(selector: Box<dyn CheckoutSelector>, db: Arc<Database>) -> Self {
+    pub fn with_db(selector: Box<dyn GitRootSelector>, db: Arc<Database>) -> Self {
         Self {
             selector,
             db: Some(db),
@@ -113,9 +113,9 @@ impl WorktreeManager {
             .into());
         }
 
-        let checkout_path = registry
-            .checkouts
-            .get(&worktree.checkout_id)
+        let git_root_path = registry
+            .git_roots
+            .get(&worktree.git_root_id)
             .map(|c| c.path.clone())
             .unwrap_or_default();
 
@@ -144,12 +144,12 @@ impl WorktreeManager {
 
         // Remove the worktree using custom or default command
         if let Some(ref custom_cmd) = config.and_then(|c| c.worktree_remove_command.as_ref()) {
-            Git::worktree_remove_custom(&checkout_path, &worktree.path, custom_cmd).await?;
+            Git::worktree_remove_custom(&git_root_path, &worktree.path, custom_cmd).await?;
         } else {
-            Git::worktree_remove(&checkout_path, &worktree.path).await?;
+            Git::worktree_remove(&git_root_path, &worktree.path).await?;
         }
 
-        if let Err(e) = Git::delete_branch(&checkout_path, &worktree.branch).await {
+        if let Err(e) = Git::delete_branch(&git_root_path, &worktree.branch).await {
             warn!(error = %e, branch = %worktree.branch, "failed to delete branch (may have been pushed)");
         }
 

@@ -65,7 +65,7 @@ impl MergeDetector {
         &self,
         configs: &HashMap<String, (String, std::path::PathBuf, ResolvedProjectConfig)>,
     ) {
-        for (project_name, (project_id, checkout_path, config)) in configs {
+        for (project_name, (project_id, git_root_path, config)) in configs {
             if !config.auto_cleanup {
                 continue;
             }
@@ -74,7 +74,7 @@ impl MergeDetector {
 
             match self
                 .cleanup_manager
-                .auto_cleanup(project_id, checkout_path, config)
+                .auto_cleanup(project_id, git_root_path, config)
                 .await
             {
                 Ok(results) => {

@@ -1,7 +1,7 @@
 //! `herd doctor` — diagnostic command that validates the environment.
 //!
 //! Checks: config file, daemon connectivity, git availability,
-//! agent binary resolution (per-project), checkout paths, and
+//! agent binary resolution (per-project), git root paths, and
 //! custom worktree commands.
 
 use std::path::Path;
@@ -112,38 +112,38 @@ pub async fn run_doctor(endpoint: &str) -> Result<()> {
                 ));
             }
 
-            // Checkout paths
-            if project.checkouts.is_empty() {
+            // git root paths
+            if project.git_roots.is_empty() {
                 if project.remote_url.is_some() {
                     checks.push(Check::warn(
-                        format!("{}: checkouts", project.name),
-                        "no local checkouts — will clone on first task",
+                        format!("{}: git_roots", project.name),
+                        "no local git_roots — will clone on first task",
                     ));
                 } else {
                     checks.push(Check::fail(
-                        format!("{}: checkouts", project.name),
-                        "no checkouts and no remote_url — cannot create worktrees",
+                        format!("{}: git_roots", project.name),
+                        "no git_roots and no remote_url — cannot create worktrees",
                     ));
                 }
             } else {
-                for checkout in &project.checkouts {
-                    if checkout.exists() {
+                for git_root in &project.git_roots {
+                    if git_root.exists() {
                         // Verify it's a git repo
-                        if checkout.join(".git").exists() || checkout.join(".git").is_file() {
+                        if git_root.join(".git").exists() || git_root.join(".git").is_file() {
                             checks.push(Check::ok(
-                                format!("{}: checkout", project.name),
-                                checkout.display().to_string(),
+                                format!("{}: git_root", project.name),
+                                git_root.display().to_string(),
                             ));
                         } else {
                             checks.push(Check::warn(
-                                format!("{}: checkout", project.name),
-                                format!("{} exists but is not a git repo", checkout.display()),
+                                format!("{}: git_root", project.name),
+                                format!("{} exists but is not a git repo", git_root.display()),
                             ));
                         }
                     } else {
                         checks.push(Check::fail(
-                            format!("{}: checkout", project.name),
-                            format!("{} does not exist", checkout.display()),
+                            format!("{}: git_root", project.name),
+                            format!("{} does not exist", git_root.display()),
                         ));
                     }
                 }

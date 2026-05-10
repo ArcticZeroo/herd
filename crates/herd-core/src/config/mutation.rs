@@ -55,9 +55,9 @@ pub fn add_project_to_config(config_path: &Path, project: &ProjectConfig) -> Res
     if let Some(max) = project.max_worktrees {
         table.insert("max_worktrees", toml_edit::value(max as i64));
     }
-    if !project.checkouts.is_empty() {
-        let arr = to_path_array(&project.checkouts);
-        table.insert("checkouts", toml_edit::value(arr));
+    if !project.git_roots.is_empty() {
+        let arr = to_path_array(&project.git_roots);
+        table.insert("git_roots", toml_edit::value(arr));
     }
     if let Some(ref cmd) = project.worktree_create_command {
         table.insert("worktree_create_command", toml_edit::value(to_string_array(cmd)));
@@ -78,13 +78,13 @@ pub fn add_project_to_config(config_path: &Path, project: &ProjectConfig) -> Res
     Ok(())
 }
 
-/// Add a checkout path to an existing project in the config file.
+/// Add a git root path to an existing project in the config file.
 /// Finds the `[[projects]]` entry whose `name` matches and appends to its
-/// `checkouts` array. Returns an error if the project is not found.
-pub fn add_checkout_to_config(
+/// `git_roots` array. Returns an error if the project is not found.
+pub fn add_git_root_to_config(
     config_path: &Path,
     project_name: &str,
-    checkout_path: &Path,
+    git_root_path: &Path,
 ) -> Result<(), HerdError> {
     let raw = read_config_file(config_path)?;
     let mut doc = parse_document(&raw)?;
@@ -97,7 +97,7 @@ pub fn add_checkout_to_config(
                 reason: "no [[projects]] entries in config".into(),
             })?;
 
-        let checkout_str = checkout_path.to_string_lossy().to_string();
+        let git_root_str = git_root_path.to_string_lossy().to_string();
         let mut found = false;
 
         for table in projects.iter_mut() {
@@ -109,24 +109,24 @@ pub fn add_checkout_to_config(
                 continue;
             }
 
-            // Get or create the checkouts array.
-            if !table.contains_key("checkouts") {
-                table.insert("checkouts", toml_edit::value(Array::new()));
+            // Get or create the git_roots array.
+            if !table.contains_key("git_roots") {
+                table.insert("git_roots", toml_edit::value(Array::new()));
             }
 
-            let arr = table["checkouts"]
+            let arr = table["git_roots"]
                 .as_value_mut()
                 .and_then(|v| v.as_array_mut())
                 .ok_or_else(|| ConfigError::Parse {
-                    reason: "checkouts is not an array".into(),
+                    reason: "git_roots is not an array".into(),
                 })?;
 
             // Don't add duplicates.
             let already_present = arr
                 .iter()
-                .any(|v| v.as_str().map(|s| s == checkout_str).unwrap_or(false));
+                .any(|v| v.as_str().map(|s| s == git_root_str).unwrap_or(false));
             if !already_present {
-                arr.push(checkout_str.as_str());
+                arr.push(git_root_str.as_str());
             }
 
             found = true;
@@ -145,12 +145,12 @@ pub fn add_checkout_to_config(
     Ok(())
 }
 
-/// Check if a project with the given remote URL or checkout path already
+/// Check if a project with the given remote URL or git root path already
 /// exists in the config. Returns the name of the first matching project.
 pub fn find_duplicate_project(
     config_path: &Path,
     remote_url: Option<&str>,
-    checkout_path: Option<&Path>,
+    git_root_path: Option<&Path>,
 ) -> Result<Option<String>, HerdError> {
     let raw = read_config_file(config_path)?;
     let doc = parse_document(&raw)?;
@@ -160,7 +160,7 @@ pub fn find_duplicate_project(
         None => return Ok(None),
     };
 
-    let checkout_str = checkout_path.map(|p| p.to_string_lossy().to_string());
+    let git_root_str = git_root_path.map(|p| p.to_string_lossy().to_string());
 
     for table in projects.iter() {
         let name = table
@@ -178,9 +178,9 @@ pub fn find_duplicate_project(
             }
         }
 
-        // Match by checkout path.
-        if let Some(ref co) = checkout_str {
-            if let Some(arr) = table.get("checkouts").and_then(|v| v.as_array()) {
+        // Match by git root path.
+        if let Some(ref co) = git_root_str {
+            if let Some(arr) = table.get("git_roots").and_then(|v| v.as_array()) {
                 for v in arr.iter() {
                     if let Some(s) = v.as_str() {
                         if s == co.as_str() {
@@ -242,7 +242,7 @@ mod tests {
             name: name.to_string(),
             remote_url: Some("https://github.com/user/repo.git".to_string()),
             main_branch: Some("main".to_string()),
-            checkouts: vec![PathBuf::from(r"C:\dev\my-project")],
+            git_roots: vec![PathBuf::from(r"C:\dev\my-project")],
             setup_commands: Vec::new(),
             agent_command: None,
             agent_type: None,
@@ -263,7 +263,7 @@ main_branch = "main"
 [[projects]]
 name = "existing"
 remote_url = "https://github.com/user/existing.git"
-checkouts = ["C:\\src\\existing"]
+git_roots = ["C:\\src\\existing"]
 "#
     }
 
@@ -288,7 +288,7 @@ checkouts = ["C:\\src\\existing"]
         let added = config.projects.iter().find(|p| p.name == "new-project").unwrap();
         assert_eq!(added.remote_url.as_deref(), Some("https://github.com/user/repo.git"));
         assert_eq!(added.main_branch.as_deref(), Some("main"));
-        assert_eq!(added.checkouts.len(), 1);
+        assert_eq!(added.git_roots.len(), 1);
     }
 
     #[test]
@@ -302,7 +302,7 @@ main_branch = "main"
 name = "existing"
 remote_url = "https://github.com/user/existing.git"
 # keep this comment too
-checkouts = ["C:\\src\\existing"]
+git_roots = ["C:\\src\\existing"]
 "#;
 
         let dir = tempdir().unwrap();
@@ -322,23 +322,23 @@ checkouts = ["C:\\src\\existing"]
     }
 
     #[test]
-    fn test_add_checkout_to_existing_project() {
+    fn test_add_git_root_to_existing_project() {
         let dir = tempdir().unwrap();
         let path = write_config(dir.path(), base_config());
 
-        let new_checkout = PathBuf::from(r"D:\extra\existing");
-        add_checkout_to_config(&path, "existing", &new_checkout).unwrap();
+        let new_git_root = PathBuf::from(r"D:\extra\existing");
+        add_git_root_to_config(&path, "existing", &new_git_root).unwrap();
 
         let raw = std::fs::read_to_string(&path).unwrap();
         let config: crate::config::schema::HerdConfig = toml::from_str(&raw).unwrap();
         let proj = config.projects.iter().find(|p| p.name == "existing").unwrap();
-        assert_eq!(proj.checkouts.len(), 2);
-        assert!(proj.checkouts.contains(&PathBuf::from(r"D:\extra\existing")));
+        assert_eq!(proj.git_roots.len(), 2);
+        assert!(proj.git_roots.contains(&PathBuf::from(r"D:\extra\existing")));
     }
 
     #[test]
-    fn test_add_checkout_creates_array() {
-        let no_checkouts = r#"[defaults]
+    fn test_add_git_root_creates_array() {
+        let no_git_roots = r#"[defaults]
 main_branch = "main"
 
 [[projects]]
@@ -347,16 +347,16 @@ remote_url = "https://github.com/user/bare.git"
 "#;
 
         let dir = tempdir().unwrap();
-        let path = write_config(dir.path(), no_checkouts);
+        let path = write_config(dir.path(), no_git_roots);
 
-        let checkout = PathBuf::from(r"C:\dev\bare");
-        add_checkout_to_config(&path, "bare", &checkout).unwrap();
+        let git_root = PathBuf::from(r"C:\dev\bare");
+        add_git_root_to_config(&path, "bare", &git_root).unwrap();
 
         let raw = std::fs::read_to_string(&path).unwrap();
         let config: crate::config::schema::HerdConfig = toml::from_str(&raw).unwrap();
         let proj = config.projects.iter().find(|p| p.name == "bare").unwrap();
-        assert_eq!(proj.checkouts.len(), 1);
-        assert_eq!(proj.checkouts[0], PathBuf::from(r"C:\dev\bare"));
+        assert_eq!(proj.git_roots.len(), 1);
+        assert_eq!(proj.git_roots[0], PathBuf::from(r"C:\dev\bare"));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Checkout {
+pub struct GitRoot {
     pub id: Uuid,
     pub project_name: String,
     pub path: PathBuf,
@@ -16,13 +16,13 @@ pub struct Checkout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckoutHealth {
+pub enum GitRootHealth {
     Healthy,
     Invalid,
     Missing,
 }
 
-impl Checkout {
+impl GitRoot {
     pub fn new(project_name: impl Into<String>, path: PathBuf) -> Self {
         Self {
             id: Uuid::new_v4(),

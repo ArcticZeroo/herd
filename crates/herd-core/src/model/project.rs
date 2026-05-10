@@ -22,7 +22,7 @@ pub struct Project {
     pub admin_required: bool,
     pub max_worktrees: Option<usize>,
     #[serde(default)]
-    pub checkout_ids: Vec<Uuid>,
+    pub git_root_ids: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -48,7 +48,7 @@ impl Project {
             working_dir: None,
             admin_required: false,
             max_worktrees: None,
-            checkout_ids: Vec::new(),
+            git_root_ids: Vec::new(),
             created_at: now,
             updated_at: now,
         }

@@ -215,7 +215,7 @@ impl DaemonClient {
                 repo_path: path,
                 description: String::new(),
                 remote_url: String::new(),
-                checkouts: vec![],
+                git_roots: vec![],
                 main_branch: String::new(),
             })
             .await?;
@@ -223,16 +223,16 @@ impl DaemonClient {
         Ok(proto_project_to_core(resp.into_inner()))
     }
 
-    pub async fn add_checkout(&self, project_id: ProjectId, path: String) -> Result<Project> {
+    pub async fn add_git_root(&self, project_id: ProjectId, path: String) -> Result<Project> {
         let mut client = self
             .project_client
             .clone()
             .ok_or_else(|| anyhow::anyhow!("not connected"))?;
 
         let resp = client
-            .add_checkout(herd_proto::AddCheckoutRequest {
+            .add_git_root(herd_proto::AddGitRootRequest {
                 project_id: project_id.to_string(),
-                checkout_path: path,
+                git_root_path: path,
             })
             .await?;
 
@@ -332,7 +332,7 @@ fn proto_project_to_core(p: herd_proto::Project) -> Project {
         },
         admin_required: false,
         max_worktrees: None,
-        checkout_ids: Vec::new(),
+        git_root_ids: Vec::new(),
         created_at: proto_timestamp_to_datetime(p.created_at),
         updated_at: proto_timestamp_to_datetime(p.updated_at),
     }

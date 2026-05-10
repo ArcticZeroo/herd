@@ -25,7 +25,7 @@ pub fn project_row_to_proto(row: ProjectRow) -> herd_proto::Project {
         created_at: parse_timestamp(&row.created_at),
         updated_at: parse_timestamp(&row.updated_at),
         remote_url: row.remote_url,
-        checkouts: row.checkouts,
+        git_roots: row.git_roots,
         main_branch: row.main_branch,
     }
 }

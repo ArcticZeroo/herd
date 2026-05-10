@@ -41,27 +41,27 @@ impl WorktreeManager {
         task.status = TaskStatus::Provisioning;
         task.updated_at = Utc::now();
 
-        if registry.checkouts_for_project(&config.name).is_empty() {
+        if registry.git_roots_for_project(&config.name).is_empty() {
             self.auto_clone(config, registry).await?;
         }
 
-        let checkout_id = {
-            let checkout = self.selector.select(&config.name, registry)?;
-            checkout.id
+        let git_root_id = {
+            let selected = self.selector.select(&config.name, registry)?;
+            selected.id
         };
-        let checkout_path = registry
-            .checkouts
-            .get(&checkout_id)
+        let git_root_path = registry
+            .git_roots
+            .get(&git_root_id)
             .expect("selector returned valid id")
             .path
             .clone();
 
-        if let Err(e) = Git::fetch_all(&checkout_path).await {
+        if let Err(e) = Git::fetch_all(&git_root_path).await {
             warn!(error = %e, "fetch failed; proceeding with local state");
         }
 
         let branch_name = &task.branch;
-        let worktree_path = Git::worktree_path(&checkout_path, branch_name);
+        let worktree_path = Git::worktree_path(&git_root_path, branch_name);
 
         // Create the worktree based on the mode
         match mode {
@@ -73,21 +73,21 @@ impl WorktreeManager {
 
                 if let Some(ref custom_cmd) = config.worktree_create_command {
                     Git::worktree_add_custom(
-                        &checkout_path,
+                        &git_root_path,
                         &worktree_path,
                         branch_name,
                         custom_cmd,
                     )
                     .await?;
                 } else {
-                    Git::worktree_add(&checkout_path, &worktree_path, branch_name, base).await?;
+                    Git::worktree_add(&git_root_path, &worktree_path, branch_name, base).await?;
                 }
             }
             TaskCreationMode::ExistingBranch { branch } => {
-                Git::worktree_add_existing(&checkout_path, &worktree_path, branch).await?;
+                Git::worktree_add_existing(&git_root_path, &worktree_path, branch).await?;
             }
             TaskCreationMode::CommitCheckout { commit } => {
-                Git::worktree_add_detached(&checkout_path, &worktree_path, commit).await?;
+                Git::worktree_add_detached(&git_root_path, &worktree_path, commit).await?;
             }
         }
 
@@ -102,7 +102,7 @@ impl WorktreeManager {
         };
 
         let mut worktree = Worktree::new(
-            checkout_id,
+            git_root_id,
             &config.name,
             worktree_path.clone(),
             branch_name.as_str(),
@@ -160,7 +160,7 @@ impl WorktreeManager {
         registry: &mut Registry,
     ) -> Result<Uuid, HerdError> {
         let url = config.remote_url.as_deref().ok_or_else(|| {
-            herd_core::error::ProjectError::NoCheckouts {
+            herd_core::error::ProjectError::NoGitRoots {
                 name: config.name.clone(),
             }
         })?;
@@ -170,14 +170,14 @@ impl WorktreeManager {
         if dest.exists() {
             info!(
                 path = %dest.display(),
-                "directory already exists; registering as checkout"
+                "directory already exists; registering as git root"
             );
         } else {
             Git::clone(url, &dest).await?;
         }
 
-        let id = registry.add_checkout(&config.name, dest)?;
-        info!(checkout_id = %id, "auto-cloned and registered checkout");
+        let id = registry.add_git_root(&config.name, dest)?;
+        info!(git_root_id = %id, "auto-cloned and registered git root");
         Ok(id)
     }
 

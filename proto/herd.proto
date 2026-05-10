@@ -14,7 +14,7 @@ service ProjectService {
   rpc GetProject(GetProjectRequest)       returns (Project);
   rpc CreateProject(CreateProjectRequest) returns (Project);
   rpc DeleteProject(DeleteProjectRequest) returns (google.protobuf.Empty);
-  rpc AddCheckout(AddCheckoutRequest)     returns (Project);
+  rpc AddGitRoot(AddGitRootRequest)     returns (Project);
 }
 
 service TaskService {
@@ -60,7 +60,7 @@ message Project {
   google.protobuf.Timestamp created_at = 5;
   google.protobuf.Timestamp updated_at = 6;
   string remote_url  = 7;
-  repeated string checkouts = 8;
+  repeated string git_roots = 8;
   string main_branch = 9;
 }
 
@@ -166,13 +166,13 @@ message CreateProjectRequest {
   string repo_path = 2;
   string description = 3;
   string remote_url = 4;
-  repeated string checkouts = 5;
+  repeated string git_roots = 5;
   string main_branch = 6;
 }
 
-message AddCheckoutRequest {
+message AddGitRootRequest {
   string project_id = 1;
-  string checkout_path = 2;
+  string git_root_path = 2;
 }
 
 message DeleteProjectRequest {

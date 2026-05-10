@@ -17,7 +17,7 @@ use super::View;
 enum BrowserMode {
     Normal,
     AddProject,
-    AddCheckout,
+    AddGitRoot,
 }
 
 #[derive(Debug)]
@@ -70,7 +70,7 @@ impl View for ProjectBrowserView {
             // Picker title
             let picker_title = match self.mode {
                 BrowserMode::AddProject => " Register New Project — select directory ",
-                BrowserMode::AddCheckout => " Add Checkout — select directory ",
+                BrowserMode::AddGitRoot => " Add Git Root — select directory ",
                 _ => " Select Directory ",
             };
             let picker_block = Block::default()
@@ -130,7 +130,7 @@ impl View for ProjectBrowserView {
                 Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" new project  ", theme.dimmed()),
                 Span::styled("[a]", ratatui::style::Style::default().fg(theme.accent)),
-                Span::styled(" add checkout  ", theme.dimmed()),
+                Span::styled(" add git root  ", theme.dimmed()),
                 Span::styled("[Enter]", ratatui::style::Style::default().fg(theme.accent)),
                 Span::styled(" expand  ", theme.dimmed()),
                 Span::styled("[?]", ratatui::style::Style::default().fg(theme.accent)),
@@ -200,10 +200,10 @@ impl View for ProjectBrowserView {
             (KeyModifiers::NONE, KeyCode::Char('a')) => {
                 if state.projects.is_empty() {
                     let _ = action_tx.send(Action::ShowNotification(
-                        "No projects to add checkout to. Register a project first.".to_string(),
+                        "No projects to add git root to. Register a project first.".to_string(),
                     ));
                 } else {
-                    self.mode = BrowserMode::AddCheckout;
+                    self.mode = BrowserMode::AddGitRoot;
                     self.picker = Some(DirPicker::new(""));
                     self.message = None;
                 }
@@ -321,7 +321,7 @@ impl ProjectBrowserView {
         action_tx: &mpsc::UnboundedSender<Action>,
     ) {
         use herd_core::config::mutation::{
-            add_checkout_to_config, add_project_to_config, find_duplicate_project,
+            add_git_root_to_config, add_project_to_config, find_duplicate_project,
         };
         use herd_core::config::schema::{HerdConfig, ProjectConfig};
         use herd_core::git_detect;
@@ -377,7 +377,7 @@ impl ProjectBrowserView {
                     name: project_name.clone(),
                     remote_url,
                     main_branch,
-                    checkouts: vec![abs_path.clone()],
+                    git_roots: vec![abs_path.clone()],
                     setup_commands: vec![],
                     agent_command: None,
                     agent_type: None,
@@ -407,7 +407,7 @@ impl ProjectBrowserView {
                     }
                 }
             }
-            BrowserMode::AddCheckout => {
+            BrowserMode::AddGitRoot => {
                 let selected_idx = state.project_browser.selected_project;
                 let project_name = state
                     .projects
@@ -420,9 +420,9 @@ impl ProjectBrowserView {
                     return;
                 }
 
-                match add_checkout_to_config(&config_path, &project_name, &abs_path) {
+                match add_git_root_to_config(&config_path, &project_name, &abs_path) {
                     Ok(()) => {
-                        let _ = action_tx.send(Action::AddCheckoutToProject {
+                        let _ = action_tx.send(Action::AddGitRootToProject {
                             project_name,
                             path: abs_path.to_string_lossy().to_string(),
                         });

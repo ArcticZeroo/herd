@@ -122,7 +122,7 @@ auto_cleanup = true
             working_dir: None,
             admin_required: false,
             max_worktrees: None,
-            checkouts: vec![],
+            git_roots: vec![],
             clone_base_dir: PathBuf::from("/src"),
             worktree_create_command: None,
             worktree_remove_command: None,

@@ -86,7 +86,7 @@ pub struct ProjectConfig {
     pub admin_required: bool,
     pub max_worktrees: Option<usize>,
     #[serde(default)]
-    pub checkouts: Vec<PathBuf>,
+    pub git_roots: Vec<PathBuf>,
     pub worktree_create_command: Option<Vec<String>>,
     pub worktree_remove_command: Option<Vec<String>>,
     #[serde(default)]
@@ -218,7 +218,7 @@ impl HerdConfig {
             working_dir: proj.working_dir.clone(),
             admin_required: proj.admin_required,
             max_worktrees: proj.max_worktrees,
-            checkouts: proj.checkouts.clone(),
+            git_roots: proj.git_roots.clone(),
             clone_base_dir: self.defaults.clone_base_dir.clone(),
             worktree_create_command: proj.worktree_create_command.clone(),
             worktree_remove_command: proj.worktree_remove_command.clone(),
@@ -251,7 +251,7 @@ pub struct ResolvedProjectConfig {
     pub working_dir: Option<PathBuf>,
     pub admin_required: bool,
     pub max_worktrees: Option<usize>,
-    pub checkouts: Vec<PathBuf>,
+    pub git_roots: Vec<PathBuf>,
     pub clone_base_dir: PathBuf,
     pub worktree_create_command: Option<Vec<String>>,
     pub worktree_remove_command: Option<Vec<String>>,
@@ -310,7 +310,7 @@ mod tests {
             working_dir = "packages/core"
             admin_required = true
             max_worktrees = 2
-            checkouts = ["/src/full"]
+            git_roots = ["/src/full"]
             worktree_create_command = ["git", "worktree", "add", "--detach"]
             worktree_remove_command = ["git", "worktree", "remove", "--force"]
             cleanup_commands = ["npm run clean", "rm -rf dist"]

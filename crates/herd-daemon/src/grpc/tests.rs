@@ -11,7 +11,7 @@ use herd_proto::{
     CreateProjectRequest, CreateTaskRequest, DeleteProjectRequest, GetProjectRequest,
     ListProjectsRequest, ListTasksRequest, GetTaskRequest, SearchTasksRequest,
     StartTaskRequest, PauseTaskRequest, CompleteTaskRequest,
-    GetAgentStatusRequest, AddCheckoutRequest,
+    GetAgentStatusRequest, AddGitRootRequest,
 };
 use tonic::transport::Server;
 
@@ -287,7 +287,7 @@ async fn test_agent_status() {
 }
 
 #[tokio::test]
-async fn test_add_checkout_via_grpc() {
+async fn test_add_git_root_via_grpc() {
     let state = test_state();
     let addr = spawn_test_server(state).await;
     let mut client = ProjectServiceClient::connect(endpoint(addr)).await.unwrap();
@@ -304,43 +304,43 @@ async fn test_add_checkout_via_grpc() {
         .unwrap()
         .into_inner();
 
-    assert!(project.checkouts.is_empty());
+    assert!(project.git_roots.is_empty());
 
     // Add a checkout
     let updated = client
-        .add_checkout(AddCheckoutRequest {
+        .add_git_root(AddGitRootRequest {
             project_id: project.id.clone(),
-            checkout_path: "/local/checkout1".into(),
+            git_root_path: "/local/checkout1".into(),
         })
         .await
         .unwrap()
         .into_inner();
 
-    assert_eq!(updated.checkouts, vec!["/local/checkout1"]);
+    assert_eq!(updated.git_roots, vec!["/local/checkout1"]);
 
     // Add another checkout
     let updated = client
-        .add_checkout(AddCheckoutRequest {
+        .add_git_root(AddGitRootRequest {
             project_id: project.id.clone(),
-            checkout_path: "/local/checkout2".into(),
+            git_root_path: "/local/checkout2".into(),
         })
         .await
         .unwrap()
         .into_inner();
 
-    assert_eq!(updated.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+    assert_eq!(updated.git_roots, vec!["/local/checkout1", "/local/checkout2"]);
 
     // Adding duplicate should be idempotent
     let updated = client
-        .add_checkout(AddCheckoutRequest {
+        .add_git_root(AddGitRootRequest {
             project_id: project.id.clone(),
-            checkout_path: "/local/checkout1".into(),
+            git_root_path: "/local/checkout1".into(),
         })
         .await
         .unwrap()
         .into_inner();
 
-    assert_eq!(updated.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+    assert_eq!(updated.git_roots, vec!["/local/checkout1", "/local/checkout2"]);
 
     // Verify via get
     let fetched = client
@@ -351,19 +351,19 @@ async fn test_add_checkout_via_grpc() {
         .unwrap()
         .into_inner();
 
-    assert_eq!(fetched.checkouts, vec!["/local/checkout1", "/local/checkout2"]);
+    assert_eq!(fetched.git_roots, vec!["/local/checkout1", "/local/checkout2"]);
 }
 
 #[tokio::test]
-async fn test_add_checkout_nonexistent_project() {
+async fn test_add_git_root_nonexistent_project() {
     let state = test_state();
     let addr = spawn_test_server(state).await;
     let mut client = ProjectServiceClient::connect(endpoint(addr)).await.unwrap();
 
     let resp = client
-        .add_checkout(AddCheckoutRequest {
+        .add_git_root(AddGitRootRequest {
             project_id: "nonexistent-id".into(),
-            checkout_path: "/path".into(),
+            git_root_path: "/path".into(),
         })
         .await;
 

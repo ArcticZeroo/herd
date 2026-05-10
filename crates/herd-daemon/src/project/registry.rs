@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use herd_core::error::{HerdError, ProjectError};
-use herd_core::model::checkout::{Checkout, CheckoutHealth};
+use herd_core::model::git_root::{GitRoot, GitRootHealth};
 use herd_core::model::project::Project;
 use herd_core::model::task::Task;
 use herd_core::model::worktree::Worktree;
@@ -15,7 +15,7 @@ use herd_core::model::worktree::Worktree;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Registry {
     pub projects: HashMap<String, Project>,
-    pub checkouts: HashMap<Uuid, Checkout>,
+    pub git_roots: HashMap<Uuid, GitRoot>,
     pub worktrees: HashMap<Uuid, Worktree>,
     pub tasks: HashMap<Uuid, Task>,
 }
@@ -79,52 +79,52 @@ impl Registry {
             .ok_or_else(|| ProjectError::NotFound { name: name.into() }.into())
     }
 
-    pub fn add_checkout(
+    pub fn add_git_root(
         &mut self,
         project_name: &str,
         path: PathBuf,
     ) -> Result<Uuid, HerdError> {
         let _proj = self.get_project(project_name)?;
 
-        let checkout = Checkout::new(project_name, path);
-        let id = checkout.id;
-        self.checkouts.insert(id, checkout);
+        let git_root = GitRoot::new(project_name, path);
+        let id = git_root.id;
+        self.git_roots.insert(id, git_root);
 
         let proj = self.get_project_mut(project_name)?;
-        proj.checkout_ids.push(id);
+        proj.git_root_ids.push(id);
         proj.updated_at = Utc::now();
 
         Ok(id)
     }
 
-    pub fn checkouts_for_project(&self, project_name: &str) -> Vec<&Checkout> {
+    pub fn git_roots_for_project(&self, project_name: &str) -> Vec<&GitRoot> {
         let proj = match self.projects.get(project_name) {
             Some(p) => p,
             None => return Vec::new(),
         };
-        proj.checkout_ids
+        proj.git_root_ids
             .iter()
-            .filter_map(|id| self.checkouts.get(id))
+            .filter_map(|id| self.git_roots.get(id))
             .collect()
     }
 
-    pub fn active_worktree_count(&self, checkout_id: Uuid) -> usize {
+    pub fn active_worktree_count(&self, git_root_id: Uuid) -> usize {
         self.worktrees
             .values()
-            .filter(|w| w.checkout_id == checkout_id && w.is_active())
+            .filter(|w| w.git_root_id == git_root_id && w.is_active())
             .count()
     }
 
-    pub fn checkout_health(&self, checkout_id: Uuid) -> CheckoutHealth {
-        match self.checkouts.get(&checkout_id) {
-            None => CheckoutHealth::Missing,
+    pub fn git_root_health(&self, git_root_id: Uuid) -> GitRootHealth {
+        match self.git_roots.get(&git_root_id) {
+            None => GitRootHealth::Missing,
             Some(c) => {
                 if !c.path.exists() {
-                    CheckoutHealth::Missing
+                    GitRootHealth::Missing
                 } else if c.path.join(".git").exists() {
-                    CheckoutHealth::Healthy
+                    GitRootHealth::Healthy
                 } else {
-                    CheckoutHealth::Invalid
+                    GitRootHealth::Invalid
                 }
             }
         }

@@ -13,18 +13,18 @@ pub struct ProjectRow {
     pub created_at: String,
     pub updated_at: String,
     pub remote_url: String,
-    pub checkouts: Vec<String>,
+    pub git_roots: Vec<String>,
     pub main_branch: String,
 }
 
 /// Parse JSON array string into Vec<String>, defaulting to empty vec.
-fn parse_checkouts_json(s: &str) -> Vec<String> {
+fn parse_git_roots_json(s: &str) -> Vec<String> {
     serde_json::from_str(s).unwrap_or_default()
 }
 
 /// Serialize Vec<String> to JSON array string.
-fn checkouts_to_json(checkouts: &[String]) -> String {
-    serde_json::to_string(checkouts).unwrap_or_else(|_| "[]".to_string())
+fn git_roots_to_json(git_roots: &[String]) -> String {
+    serde_json::to_string(git_roots).unwrap_or_else(|_| "[]".to_string())
 }
 
 impl Database {
@@ -35,16 +35,16 @@ impl Database {
         repo_path: &str,
         description: &str,
         remote_url: &str,
-        checkouts: &[String],
+        git_roots: &[String],
         main_branch: &str,
     ) -> Result<ProjectRow, HerdError> {
         let id = uuid::Uuid::new_v4().to_string();
-        let checkouts_json = checkouts_to_json(checkouts);
+        let git_roots_json = git_roots_to_json(git_roots);
         let main_branch = if main_branch.is_empty() { "main" } else { main_branch };
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO projects (id, name, repo_path, description, remote_url, checkouts, main_branch) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, name, repo_path, description, remote_url, checkouts_json, main_branch],
+            "INSERT INTO projects (id, name, repo_path, description, remote_url, git_roots, main_branch) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, name, repo_path, description, remote_url, git_roots_json, main_branch],
         )
         .map_err(|e| {
             HerdError::Database(DatabaseError::QueryFailed {
@@ -60,7 +60,7 @@ impl Database {
         let conn = self.conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects WHERE id = ?1",
+                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, git_roots, main_branch FROM projects WHERE id = ?1",
             )
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
@@ -70,7 +70,7 @@ impl Database {
 
         let row = stmt
             .query_row(params![id], |row| {
-                let checkouts_str: String = row.get(7)?;
+                let git_roots_str: String = row.get(7)?;
                 Ok(ProjectRow {
                     id: row.get(0)?,
                     name: row.get(1)?,
@@ -79,7 +79,7 @@ impl Database {
                     created_at: row.get(4)?,
                     updated_at: row.get(5)?,
                     remote_url: row.get(6)?,
-                    checkouts: parse_checkouts_json(&checkouts_str),
+                    git_roots: parse_git_roots_json(&git_roots_str),
                     main_branch: row.get(8)?,
                 })
             })
@@ -97,7 +97,7 @@ impl Database {
     pub fn list_projects(&self) -> Result<Vec<ProjectRow>, HerdError> {
         let conn = self.conn()?;
         let mut stmt = conn
-            .prepare("SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects ORDER BY name")
+            .prepare("SELECT id, name, repo_path, description, created_at, updated_at, remote_url, git_roots, main_branch FROM projects ORDER BY name")
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
                     reason: format!("prepare list_projects: {e}"),
@@ -106,7 +106,7 @@ impl Database {
 
         let rows = stmt
             .query_map([], |row| {
-                let checkouts_str: String = row.get(7)?;
+                let git_roots_str: String = row.get(7)?;
                 Ok(ProjectRow {
                     id: row.get(0)?,
                     name: row.get(1)?,
@@ -115,7 +115,7 @@ impl Database {
                     created_at: row.get(4)?,
                     updated_at: row.get(5)?,
                     remote_url: row.get(6)?,
-                    checkouts: parse_checkouts_json(&checkouts_str),
+                    git_roots: parse_git_roots_json(&git_roots_str),
                     main_branch: row.get(8)?,
                 })
             })
@@ -134,21 +134,21 @@ impl Database {
         Ok(rows)
     }
 
-    /// Add a checkout path to an existing project. Returns the updated row.
-    pub fn add_project_checkout(&self, id: &str, checkout_path: &str) -> Result<ProjectRow, HerdError> {
+    /// Add a git root path to an existing project. Returns the updated row.
+    pub fn add_project_git_root(&self, id: &str, git_root_path: &str) -> Result<ProjectRow, HerdError> {
         let conn = self.conn()?;
 
-        // Get current checkouts
+        // Get current git_roots
         let current: String = conn
             .query_row(
-                "SELECT checkouts FROM projects WHERE id = ?1",
+                "SELECT git_roots FROM projects WHERE id = ?1",
                 params![id],
                 |row| row.get(0),
             )
             .optional()
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
-                    reason: format!("get checkouts: {e}"),
+                    reason: format!("get git_roots: {e}"),
                 })
             })?
             .ok_or_else(|| {
@@ -158,19 +158,19 @@ impl Database {
                 })
             })?;
 
-        let mut checkouts = parse_checkouts_json(&current);
-        if !checkouts.iter().any(|c| c == checkout_path) {
-            checkouts.push(checkout_path.to_string());
+        let mut git_roots = parse_git_roots_json(&current);
+        if !git_roots.iter().any(|c| c == git_root_path) {
+            git_roots.push(git_root_path.to_string());
         }
-        let new_json = checkouts_to_json(&checkouts);
+        let new_json = git_roots_to_json(&git_roots);
 
         conn.execute(
-            "UPDATE projects SET checkouts = ?1 WHERE id = ?2",
+            "UPDATE projects SET git_roots = ?1 WHERE id = ?2",
             params![new_json, id],
         )
         .map_err(|e| {
             HerdError::Database(DatabaseError::QueryFailed {
-                reason: format!("update checkouts: {e}"),
+                reason: format!("update git_roots: {e}"),
             })
         })?;
 
@@ -185,7 +185,7 @@ impl Database {
     ) -> Result<ProjectRow, HerdError> {
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, checkouts, main_branch FROM projects WHERE id = ?1",
+                "SELECT id, name, repo_path, description, created_at, updated_at, remote_url, git_roots, main_branch FROM projects WHERE id = ?1",
             )
             .map_err(|e| {
                 HerdError::Database(DatabaseError::QueryFailed {
@@ -194,7 +194,7 @@ impl Database {
             })?;
 
         stmt.query_row(params![id], |row| {
-            let checkouts_str: String = row.get(7)?;
+            let git_roots_str: String = row.get(7)?;
             Ok(ProjectRow {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -203,7 +203,7 @@ impl Database {
                 created_at: row.get(4)?,
                 updated_at: row.get(5)?,
                 remote_url: row.get(6)?,
-                checkouts: parse_checkouts_json(&checkouts_str),
+                git_roots: parse_git_roots_json(&git_roots_str),
                 main_branch: row.get(8)?,
             })
         })
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(p.repo_path, "/tmp/repo");
         assert_eq!(p.description, "A test project");
         assert_eq!(p.main_branch, "main");
-        assert!(p.checkouts.is_empty());
+        assert!(p.git_roots.is_empty());
 
         let fetched = db.get_project(&p.id).unwrap().unwrap();
         assert_eq!(fetched.id, p.id);
@@ -258,13 +258,13 @@ mod tests {
     #[test]
     fn test_create_project_with_new_fields() {
         let db = Database::in_memory().unwrap();
-        let checkouts = vec!["/path/a".to_string(), "/path/b".to_string()];
+        let git_roots = vec!["/path/a".to_string(), "/path/b".to_string()];
         let p = db.create_project(
             "full-proj", "/tmp/repo2", "desc",
-            "https://github.com/example/repo", &checkouts, "develop",
+            "https://github.com/example/repo", &git_roots, "develop",
         ).unwrap();
         assert_eq!(p.remote_url, "https://github.com/example/repo");
-        assert_eq!(p.checkouts, checkouts);
+        assert_eq!(p.git_roots, git_roots);
         assert_eq!(p.main_branch, "develop");
     }
 
@@ -296,26 +296,26 @@ mod tests {
     }
 
     #[test]
-    fn test_add_project_checkout() {
+    fn test_add_project_git_root() {
         let db = Database::in_memory().unwrap();
         let p = db.create_project("checkout-proj", "/repo/co", "", "", &[], "").unwrap();
-        assert!(p.checkouts.is_empty());
+        assert!(p.git_roots.is_empty());
 
-        let updated = db.add_project_checkout(&p.id, "/checkout/one").unwrap();
-        assert_eq!(updated.checkouts, vec!["/checkout/one"]);
+        let updated = db.add_project_git_root(&p.id, "/checkout/one").unwrap();
+        assert_eq!(updated.git_roots, vec!["/checkout/one"]);
 
-        let updated = db.add_project_checkout(&p.id, "/checkout/two").unwrap();
-        assert_eq!(updated.checkouts, vec!["/checkout/one", "/checkout/two"]);
+        let updated = db.add_project_git_root(&p.id, "/checkout/two").unwrap();
+        assert_eq!(updated.git_roots, vec!["/checkout/one", "/checkout/two"]);
 
         // Adding duplicate should not create a second entry
-        let updated = db.add_project_checkout(&p.id, "/checkout/one").unwrap();
-        assert_eq!(updated.checkouts, vec!["/checkout/one", "/checkout/two"]);
+        let updated = db.add_project_git_root(&p.id, "/checkout/one").unwrap();
+        assert_eq!(updated.git_roots, vec!["/checkout/one", "/checkout/two"]);
     }
 
     #[test]
-    fn test_add_checkout_nonexistent_project() {
+    fn test_add_git_root_nonexistent_project() {
         let db = Database::in_memory().unwrap();
-        let result = db.add_project_checkout("no-such-id", "/path");
+        let result = db.add_project_git_root("no-such-id", "/path");
         assert!(result.is_err());
     }
 }

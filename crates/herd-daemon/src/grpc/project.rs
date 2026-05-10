@@ -4,7 +4,7 @@ use tonic::{Request, Response, Status};
 
 use herd_proto::project_service_server::ProjectService;
 use herd_proto::{
-    AddCheckoutRequest, CreateProjectRequest, DeleteProjectRequest, GetProjectRequest,
+    AddGitRootRequest, CreateProjectRequest, DeleteProjectRequest, GetProjectRequest,
     ListProjectsRequest, ListProjectsResponse, Project,
 };
 
@@ -73,7 +73,7 @@ impl ProjectService for ProjectServiceImpl {
                 &req.repo_path,
                 &req.description,
                 &req.remote_url,
-                &req.checkouts,
+                &req.git_roots,
                 &req.main_branch,
             )
             .map_err(|e| Status::internal(format!("db error: {e}")))?;
@@ -103,22 +103,22 @@ impl ProjectService for ProjectServiceImpl {
         Ok(Response::new(()))
     }
 
-    async fn add_checkout(
+    async fn add_git_root(
         &self,
-        request: Request<AddCheckoutRequest>,
+        request: Request<AddGitRootRequest>,
     ) -> Result<Response<Project>, Status> {
         let req = request.into_inner();
         if req.project_id.is_empty() {
             return Err(Status::invalid_argument("project_id is required"));
         }
-        if req.checkout_path.is_empty() {
-            return Err(Status::invalid_argument("checkout_path is required"));
+        if req.git_root_path.is_empty() {
+            return Err(Status::invalid_argument("git_root_path is required"));
         }
 
         let row = self
             .state
             .db
-            .add_project_checkout(&req.project_id, &req.checkout_path)
+            .add_project_git_root(&req.project_id, &req.git_root_path)
             .map_err(|e| {
                 if e.to_string().contains("not found") || e.to_string().contains("NotFound") {
                     Status::not_found(format!("project {} not found", req.project_id))

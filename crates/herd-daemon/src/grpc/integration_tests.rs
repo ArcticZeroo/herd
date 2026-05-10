@@ -16,7 +16,7 @@ use herd_proto::task_service_client::TaskServiceClient;
 use herd_proto::{
     CompleteTaskRequest, CreateProjectRequest, CreateTaskRequest, GetProjectRequest,
     ListProjectsRequest, ListTasksRequest, SearchTasksRequest, StartTaskRequest,
-    AddCheckoutRequest,
+    AddGitRootRequest,
 };
 use tokio::sync::broadcast;
 use tonic::transport::Channel;
@@ -454,21 +454,21 @@ async fn test_task_archival_flow() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 6: AddCheckout RPC
+// Test 6: AddGitRoot RPC
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn test_add_checkout_integration() {
+async fn test_add_git_root_integration() {
     let (mut projects, _tasks, _agents, _daemon, _shutdown) = setup_test_server().await;
 
-    // Create a project with initial checkouts.
+    // Create a project with initial git_roots.
     let created = projects
         .create_project(CreateProjectRequest {
             name: "checkout-proj".into(),
             repo_path: "/repos/checkout".into(),
             description: String::new(),
             remote_url: "https://github.com/example/repo".into(),
-            checkouts: vec!["/initial/checkout".into()],
+            git_roots: vec!["/initial/checkout".into()],
             main_branch: "develop".into(),
         })
         .await
@@ -476,20 +476,20 @@ async fn test_add_checkout_integration() {
         .into_inner();
 
     assert_eq!(created.remote_url, "https://github.com/example/repo");
-    assert_eq!(created.checkouts, vec!["/initial/checkout"]);
+    assert_eq!(created.git_roots, vec!["/initial/checkout"]);
     assert_eq!(created.main_branch, "develop");
 
-    // Add a new checkout via AddCheckout RPC.
+    // Add a new checkout via AddGitRoot RPC.
     let updated = projects
-        .add_checkout(AddCheckoutRequest {
+        .add_git_root(AddGitRootRequest {
             project_id: created.id.clone(),
-            checkout_path: "/second/checkout".into(),
+            git_root_path: "/second/checkout".into(),
         })
         .await
         .unwrap()
         .into_inner();
 
-    assert_eq!(updated.checkouts, vec!["/initial/checkout", "/second/checkout"]);
+    assert_eq!(updated.git_roots, vec!["/initial/checkout", "/second/checkout"]);
 
     // Verify the project retains all fields via GetProject.
     let fetched = projects
@@ -501,6 +501,6 @@ async fn test_add_checkout_integration() {
         .into_inner();
 
     assert_eq!(fetched.remote_url, "https://github.com/example/repo");
-    assert_eq!(fetched.checkouts, vec!["/initial/checkout", "/second/checkout"]);
+    assert_eq!(fetched.git_roots, vec!["/initial/checkout", "/second/checkout"]);
     assert_eq!(fetched.main_branch, "develop");
 }

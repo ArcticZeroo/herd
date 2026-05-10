@@ -209,8 +209,8 @@ impl Daemon {
                     // Look up the project ID from the database
                     if let Ok(projects) = self.db.list_projects() {
                         if let Some(db_proj) = projects.iter().find(|p| p.name == project.name) {
-                            let checkout_path = project
-                                .checkouts
+                            let git_root_path = project
+                                .git_roots
                                 .first()
                                 .cloned()
                                 .or_else(|| project.working_dir.clone())
@@ -218,7 +218,7 @@ impl Daemon {
 
                             configs.insert(
                                 project.name.clone(),
-                                (db_proj.id.clone(), checkout_path, resolved),
+                                (db_proj.id.clone(), git_root_path, resolved),
                             );
                         }
                     }

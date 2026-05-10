@@ -34,7 +34,7 @@ mod tests {
             working_dir: None,
             admin_required: false,
             max_worktrees: None,
-            checkout_ids: vec![],
+            git_root_ids: vec![],
             created_at: now,
             updated_at: now,
         }

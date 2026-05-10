@@ -95,7 +95,7 @@ pub(crate) fn resolved_config_from_spawn(cfg: &SpawnConfig) -> ResolvedProjectCo
         working_dir: cfg.working_dir.clone(),
         admin_required: false,
         max_worktrees: None,
-        checkouts: Vec::new(),
+        git_roots: Vec::new(),
         clone_base_dir: PathBuf::new(),
         worktree_create_command: None,
         worktree_remove_command: None,

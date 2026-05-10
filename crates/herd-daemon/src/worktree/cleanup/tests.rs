@@ -28,7 +28,7 @@ fn make_config(auto_cleanup: bool, cleanup_commands: Vec<String>) -> ResolvedPro
         working_dir: None,
         admin_required: false,
         max_worktrees: None,
-        checkouts: Vec::new(),
+        git_roots: Vec::new(),
         clone_base_dir: PathBuf::from("."),
         worktree_create_command: None,
         worktree_remove_command: None,

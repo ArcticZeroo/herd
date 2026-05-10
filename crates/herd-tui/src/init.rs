@@ -75,8 +75,8 @@ setup_commands = []
 # checked out locally.
 clone_base_dir = "~/src"
 
-# Maximum number of worktrees per checkout (uncomment to set a cap).
-# max_worktrees_per_checkout = 8
+# Maximum number of worktrees per git root (uncomment to set a cap).
+# max_worktrees_per_git_root = 8
 
 # Automatically remove worktrees when a task completes.
 # auto_cleanup = false
@@ -84,7 +84,7 @@ clone_base_dir = "~/src"
 # ── Projects ─────────────────────────────────────────────────────────
 #
 # Add a [[projects]] block for each repository you want to manage.
-# At minimum, provide a name and either checkouts or remote_url.
+# At minimum, provide a name and either git_roots or remote_url.
 #
 # Example:
 #
@@ -94,7 +94,7 @@ clone_base_dir = "~/src"
 # main_branch    = "main"                # override the default branch
 # setup_commands = ["npm install"]       # run after worktree creation
 # agent_command  = ["copilot"]           # override the default agent
-# checkouts      = ['C:\src\my-app']     # local checkout paths
+# git_roots      = ['C:\src\my-app']     # local git root paths
 #
 # # Optional fields:
 # # working_dir    = "packages/core"     # monorepo: agent starts here

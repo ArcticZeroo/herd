@@ -48,18 +48,18 @@ impl Git {
         branch.replace('/', "-")
     }
 
-    pub fn worktree_path(checkout_root: &Path, branch: &str) -> PathBuf {
-        let checkout_name = checkout_root
+    pub fn worktree_path(repo_root: &Path, branch: &str) -> PathBuf {
+        let repo_name = repo_root
             .file_name()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "repo".to_string());
 
         let wt_suffix = Self::worktree_dir_name(branch);
-        let wt_dir = format!("{checkout_name}--{wt_suffix}");
+        let wt_dir = format!("{repo_name}--{wt_suffix}");
 
-        checkout_root
+        repo_root
             .parent()
-            .unwrap_or(checkout_root)
+            .unwrap_or(repo_root)
             .join(wt_dir)
     }
 

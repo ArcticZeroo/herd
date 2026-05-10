@@ -1,9 +1,9 @@
-//! `herd register` — register a project from an existing checkout.
+//! `herd register` — register a project from an existing git root.
 
 use anyhow::{Context, Result};
 
 use herd_core::config::mutation::{
-    add_checkout_to_config, add_project_to_config, find_duplicate_project,
+    add_git_root_to_config, add_project_to_config, find_duplicate_project,
 };
 use herd_core::config::schema::{HerdConfig, ProjectConfig};
 use herd_core::git_detect;
@@ -54,8 +54,8 @@ pub async fn run_register(name: Option<&str>, path: Option<&str>) -> Result<()> 
     let dup = find_duplicate_project(&config_path, remote_url.as_deref(), Some(&abs_path))?;
 
     if let Some(existing) = dup {
-        add_checkout_to_config(&config_path, &existing, &abs_path)?;
-        println!("✓ Added checkout to existing project '{}'", existing);
+        add_git_root_to_config(&config_path, &existing, &abs_path)?;
+        println!("✓ Added git root to existing project '{}'", existing);
         println!("  Path: {}", abs_path.display());
         return Ok(());
     }
@@ -65,7 +65,7 @@ pub async fn run_register(name: Option<&str>, path: Option<&str>) -> Result<()> 
         name: project_name.clone(),
         remote_url: remote_url.clone(),
         main_branch: main_branch.clone(),
-        checkouts: vec![abs_path.clone()],
+        git_roots: vec![abs_path.clone()],
         setup_commands: vec![],
         agent_command: None,
         agent_type: None,

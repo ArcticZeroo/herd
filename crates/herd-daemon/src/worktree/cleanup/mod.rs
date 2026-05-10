@@ -57,12 +57,12 @@ impl CleanupManager {
 
     /// Determine the merge status of a branch against the main branch.
     pub async fn detect_merge_status(
-        checkout_path: &Path,
+        git_root_path: &Path,
         branch: &str,
         main_branch: &str,
     ) -> MergeStatus {
         // Check local merge first
-        match Git::is_branch_merged(checkout_path, branch, main_branch).await {
+        match Git::is_branch_merged(git_root_path, branch, main_branch).await {
             Ok(true) => return MergeStatus::MergedLocal,
             Ok(false) => {}
             Err(e) => {
@@ -73,7 +73,7 @@ impl CleanupManager {
 
         // Check remote merge — if it fails (e.g. no remote), fall back to NotMerged
         let remote_target = format!("origin/{main_branch}");
-        match Git::is_branch_merged_remote(checkout_path, branch, &remote_target).await {
+        match Git::is_branch_merged_remote(git_root_path, branch, &remote_target).await {
             Ok(true) => MergeStatus::MergedRemote,
             Ok(false) => MergeStatus::NotMerged,
             Err(_) => {
@@ -91,7 +91,7 @@ impl CleanupManager {
     pub async fn find_mergeable_worktrees(
         &self,
         project_id: &str,
-        checkout_path: &Path,
+        git_root_path: &Path,
         main_branch: &str,
     ) -> Result<Vec<CleanupCandidate>, HerdError> {
         let worktrees = self.db.list_worktrees(project_id)?;
@@ -126,7 +126,7 @@ impl CleanupManager {
             }
 
             let merge_status =
-                Self::detect_merge_status(checkout_path, &wt.branch, main_branch).await;
+                Self::detect_merge_status(git_root_path, &wt.branch, main_branch).await;
 
             let wt_path = Path::new(&wt.path);
             let is_dirty = if wt_path.exists() {
@@ -152,7 +152,7 @@ impl CleanupManager {
     pub async fn cleanup_worktree(
         &self,
         candidate: &CleanupCandidate,
-        checkout_path: &Path,
+        git_root_path: &Path,
         config: &ResolvedProjectConfig,
     ) -> Result<CleanupResult, HerdError> {
         let result_branch = candidate.branch.clone();
@@ -193,9 +193,9 @@ impl CleanupManager {
         // Remove the worktree
         if wt_path.exists() {
             let remove_result = if let Some(ref custom_cmd) = config.worktree_remove_command {
-                Git::worktree_remove_custom(checkout_path, wt_path, custom_cmd).await
+                Git::worktree_remove_custom(git_root_path, wt_path, custom_cmd).await
             } else {
-                Git::worktree_remove(checkout_path, wt_path).await
+                Git::worktree_remove(git_root_path, wt_path).await
             };
 
             if let Err(e) = remove_result {
@@ -210,7 +210,7 @@ impl CleanupManager {
         }
 
         // Delete the branch
-        if let Err(e) = Git::delete_branch(checkout_path, &candidate.branch).await {
+        if let Err(e) = Git::delete_branch(git_root_path, &candidate.branch).await {
             warn!(
                 error = %e,
                 branch = %candidate.branch,
@@ -244,7 +244,7 @@ impl CleanupManager {
     pub async fn auto_cleanup(
         &self,
         project_id: &str,
-        checkout_path: &Path,
+        git_root_path: &Path,
         config: &ResolvedProjectConfig,
     ) -> Result<Vec<CleanupResult>, HerdError> {
         if !config.auto_cleanup {
@@ -255,12 +255,12 @@ impl CleanupManager {
         info!(project = %config.name, "starting auto-cleanup cycle");
 
         // Fetch latest remote state
-        if let Err(e) = Git::fetch_all(checkout_path).await {
+        if let Err(e) = Git::fetch_all(git_root_path).await {
             warn!(error = %e, "fetch failed; proceeding with local state");
         }
 
         let candidates =
-            self.find_mergeable_worktrees(project_id, checkout_path, &config.main_branch)
+            self.find_mergeable_worktrees(project_id, git_root_path, &config.main_branch)
                 .await?;
 
         let mut results = Vec::new();
@@ -286,7 +286,7 @@ impl CleanupManager {
                         });
                     } else {
                         let result =
-                            self.cleanup_worktree(candidate, checkout_path, config).await?;
+                            self.cleanup_worktree(candidate, git_root_path, config).await?;
                         results.push(result);
                     }
                 }

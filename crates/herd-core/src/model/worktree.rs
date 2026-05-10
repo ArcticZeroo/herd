@@ -20,7 +20,7 @@ pub enum WorktreeState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Worktree {
     pub id: Uuid,
-    pub checkout_id: Uuid,
+    pub git_root_id: Uuid,
     pub project_name: String,
     pub path: PathBuf,
     pub branch: String,
@@ -33,7 +33,7 @@ pub struct Worktree {
 
 impl Worktree {
     pub fn new(
-        checkout_id: Uuid,
+        git_root_id: Uuid,
         project_name: impl Into<String>,
         path: PathBuf,
         branch: impl Into<String>,
@@ -42,7 +42,7 @@ impl Worktree {
         let now = Utc::now();
         Self {
             id: Uuid::new_v4(),
-            checkout_id,
+            git_root_id,
             project_name: project_name.into(),
             path,
             branch: branch.into(),

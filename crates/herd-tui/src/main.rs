@@ -86,11 +86,11 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
-    /// Register a project from an existing checkout
+    /// Register a project from an existing git root
     Register {
         /// Project name (auto-detected from git if omitted)
         name: Option<String>,
-        /// Path to checkout (defaults to current directory)
+        /// Path to git root (defaults to current directory)
         path: Option<String>,
     },
 }

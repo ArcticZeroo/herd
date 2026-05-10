@@ -50,14 +50,14 @@ pub enum ProjectError {
     #[error("project {name:?} already registered")]
     AlreadyExists { name: String },
 
-    #[error("no checkouts available for project {name:?}")]
-    NoCheckouts { name: String },
+    #[error("no git_roots available for project {name:?}")]
+    NoGitRoots { name: String },
 
-    #[error("checkout {path} is not a valid git repository")]
-    InvalidCheckout { path: PathBuf },
+    #[error("git root {path} is not a valid git repository")]
+    InvalidGitRoot { path: PathBuf },
 
-    #[error("checkout {path} not found on disk")]
-    CheckoutMissing { path: PathBuf },
+    #[error("git root {path} not found on disk")]
+    GitRootMissing { path: PathBuf },
 }
 
 #[derive(Debug, Error)]
@@ -77,10 +77,10 @@ pub enum WorktreeError {
     #[error("worktree at {path} has uncommitted changes")]
     DirtyWorktree { path: PathBuf },
 
-    #[error("worktree limit ({limit}) reached for checkout {checkout_path}")]
+    #[error("worktree limit ({limit}) reached for git root {git_root_path}")]
     LimitReached {
         limit: usize,
-        checkout_path: PathBuf,
+        git_root_path: PathBuf,
     },
 }
 
