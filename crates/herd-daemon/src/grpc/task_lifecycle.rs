@@ -361,6 +361,24 @@ impl TaskServiceImpl {
                 started_at: None,
                 exit_code: None,
                 client_attached: false,
+            })
+            .or_else(|| {
+                // No running process, but if the task has a session ID the agent
+                // ran previously — show "stopped" instead of "not started".
+                if row.agent_session_id.is_some() {
+                    Some(herd_proto::AgentStatus {
+                        agent_id: row.id.clone(),
+                        task_id: row.id.clone(),
+                        process_status: herd_proto::AgentProcessStatus::Stopped as i32,
+                        pid: 0,
+                        restart_count: 0,
+                        started_at: None,
+                        exit_code: None,
+                        client_attached: false,
+                    })
+                } else {
+                    None
+                }
             });
 
         // Priority: explicit message (from launch_task) > persisted DB message > computed fallback

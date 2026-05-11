@@ -239,7 +239,10 @@ impl DashboardView {
                     AgentStatus::Idle => "idle",
                     AgentStatus::NotStarted => "not started",
                     AgentStatus::Exited { code } => {
-                        if code == &Some(0) { "exited" } else { "failed" }
+                        match code {
+                            Some(0) | None => "stopped",
+                            Some(_) => "crashed",
+                        }
                     }
                 };
 
@@ -369,8 +372,10 @@ impl DashboardView {
                                     AgentStatus::Running => "running".to_string(),
                                     AgentStatus::Idle => "idle".to_string(),
                                     AgentStatus::NotStarted => "not started".to_string(),
-                                    AgentStatus::Exited { code } =>
-                                        format!("exited ({})", code.map_or("?".into(), |c| c.to_string())),
+                                    AgentStatus::Exited { code } => match code {
+                                        Some(0) | None => "stopped".to_string(),
+                                        Some(c) => format!("crashed (exit code {c})"),
+                                    },
                                 },
                                 theme.agent_status_style(&task.agent_status),
                             ),
