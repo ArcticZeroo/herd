@@ -145,7 +145,7 @@ pub fn handle_agent_output_loaded(
     task_id: herd_core::model::TaskId,
     lines: Vec<String>,
 ) {
-    state.agent_output.insert(task_id, lines);
+    state.agent_output.entry(task_id).or_default().extend(lines);
 }
 
 pub fn handle_branches_loaded(state: &mut AppState, branches: Vec<herd_core::git_detect::BranchInfo>) {

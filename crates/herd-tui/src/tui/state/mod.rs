@@ -54,6 +54,7 @@ mod tests {
             branch: format!("feature/{name}"),
             source_branch: None,
             worktree_id: None,
+            worktree_path: None,
             agent_pid: None,
             status,
             agent_status: AgentStatus::NotStarted,

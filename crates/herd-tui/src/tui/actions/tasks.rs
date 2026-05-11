@@ -79,12 +79,63 @@ pub fn handle_attach_to_task(
 ) {
     tracing::info!(task_id = %task_id, "attaching to task");
     state.attached_task = Some(task_id);
+    // Clear previous output
+    state.agent_output.remove(&task_id);
     view_stack.push(ViewId::AgentAttach);
     let client = state.client.clone();
     let tx = state.action_tx.clone();
     tokio::spawn(async move {
-        let lines: Vec<String> = client.get_agent_output(task_id, 200).await.unwrap_or_default();
-        send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines });
+        match client.attach_agent_stream(task_id).await {
+            Ok((scrollback, mut stream)) => {
+                // Convert scrollback bytes to lines
+                let scrollback_text = String::from_utf8_lossy(&scrollback);
+                let initial_lines: Vec<String> = scrollback_text
+                    .lines()
+                    .map(|l| l.to_string())
+                    .collect();
+                if !initial_lines.is_empty() {
+                    send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines: initial_lines });
+                }
+
+                // Stream live output
+                loop {
+                    match stream.message().await {
+                        Ok(Some(msg)) => {
+                            use herd_proto::agent_output::Payload;
+                            match msg.payload {
+                                Some(Payload::StdoutData(data)) => {
+                                    let text = String::from_utf8_lossy(&data);
+                                    let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+                                    if !lines.is_empty() {
+                                        send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines });
+                                    }
+                                }
+                                Some(Payload::Detached(_)) => {
+                                    tracing::info!(task_id = %task_id, "detached from agent stream");
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
+                        Ok(None) => {
+                            tracing::info!(task_id = %task_id, "agent stream closed");
+                            break;
+                        }
+                        Err(e) => {
+                            tracing::warn!(task_id = %task_id, error = %e, "agent stream error");
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(task_id = %task_id, error = %e, "failed to attach to agent");
+                send_or_warn(&tx, Action::AgentOutputLoaded {
+                    task_id,
+                    lines: vec![format!("Failed to attach: {e}")],
+                });
+            }
+        }
     });
 }
 
@@ -92,7 +143,7 @@ pub fn handle_open_agent_terminal(state: &mut AppState, task_id: TaskId) {
     let tx = state.action_tx.clone();
     // Find the task to get worktree path and title
     let task_info = state.tasks.iter().find(|t| t.id == task_id).map(|t| {
-        (t.name.clone(), t.branch.clone())
+        (t.name.clone(), t.branch.clone(), t.worktree_path.clone())
     });
     tokio::spawn(async move {
         let herd_exe = match crate::terminal::herd_exe_path() {
@@ -103,11 +154,13 @@ pub fn handle_open_agent_terminal(state: &mut AppState, task_id: TaskId) {
             }
         };
         let herd_exe_str = herd_exe.to_string_lossy().to_string();
-        let (title, _branch) = task_info.unwrap_or_else(|| (task_id.to_string(), String::new()));
+        let (title, _branch, worktree_path) = task_info.unwrap_or_else(|| (task_id.to_string(), String::new(), None));
+        let cwd = worktree_path.as_deref().unwrap_or(".");
         let endpoint = "http://127.0.0.1:50051";
+        tracing::info!(task_id = %task_id, cwd = %cwd, "opening terminal");
         if let Err(e) = crate::terminal::open_in_wt(
             &task_id.to_string(),
-            ".",
+            cwd,
             &title,
             &herd_exe_str,
             endpoint,

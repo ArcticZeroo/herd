@@ -8,6 +8,7 @@ use herd_core::model::{AgentStatus, Project, ProjectId, Task, TaskId, TaskStatus
 use herd_proto::{
     project_service_client::ProjectServiceClient,
     task_service_client::TaskServiceClient,
+    agent_service_client::AgentServiceClient,
 };
 
 /// Configuration for connecting to the daemon.
@@ -30,6 +31,7 @@ pub struct DaemonClient {
     _config: DaemonConfig,
     project_client: Option<ProjectServiceClient<tonic::transport::Channel>>,
     task_client: Option<TaskServiceClient<tonic::transport::Channel>>,
+    agent_client: Option<AgentServiceClient<tonic::transport::Channel>>,
 }
 
 impl DaemonClient {
@@ -40,6 +42,7 @@ impl DaemonClient {
             _config: config,
             project_client: None,
             task_client: None,
+            agent_client: None,
         }
     }
 
@@ -50,12 +53,14 @@ impl DaemonClient {
             .connect_lazy();
 
         let project_client = ProjectServiceClient::new(channel.clone());
-        let task_client = TaskServiceClient::new(channel);
+        let task_client = TaskServiceClient::new(channel.clone());
+        let agent_client = AgentServiceClient::new(channel);
 
         Ok(Self {
             _config: config,
             project_client: Some(project_client),
             task_client: Some(task_client),
+            agent_client: Some(agent_client),
         })
     }
 
@@ -138,10 +143,52 @@ impl DaemonClient {
             .collect())
     }
 
-    pub async fn get_agent_output(&self, _task_id: TaskId, _tail: usize) -> Result<Vec<String>> {
-        // Agent output is streamed via AttachToAgent; no simple RPC for tail.
-        // Return empty for now — real output comes through the event stream.
-        Ok(vec![])
+    /// Start streaming agent output via the AttachToAgent gRPC stream.
+    /// Returns scrollback lines and a receiver for live output chunks.
+    pub async fn attach_agent_stream(
+        &self,
+        task_id: TaskId,
+    ) -> Result<(Vec<u8>, tonic::Streaming<herd_proto::AgentOutput>)> {
+        use herd_proto::agent_input::Payload as InputPayload;
+        use herd_proto::agent_output::Payload as OutputPayload;
+        use herd_proto::{AgentInput, AttachRequest};
+
+        let mut client = self
+            .agent_client
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not connected"))?;
+
+        let (tx, rx) = tokio::sync::mpsc::channel::<AgentInput>(64);
+        let rx_stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+
+        // Send initial attach request
+        tx.send(AgentInput {
+            payload: Some(InputPayload::Attach(AttachRequest {
+                agent_id: task_id.to_string(),
+                cols: 120,
+                rows: 40,
+            })),
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("send attach request: {e}"))?;
+
+        let response = client
+            .attach_to_agent(tonic::Request::new(rx_stream))
+            .await
+            .map_err(|e| anyhow::anyhow!("AttachToAgent RPC: {e}"))?;
+
+        let mut stream = response.into_inner();
+
+        // Read initial scrollback
+        let scrollback = match stream.message().await? {
+            Some(msg) => match msg.payload {
+                Some(OutputPayload::Attached(resp)) => resp.scrollback.to_vec(),
+                _ => vec![],
+            },
+            None => vec![],
+        };
+
+        Ok((scrollback, stream))
     }
 
     pub async fn create_task(&self, req: CreateTaskRequest) -> Result<Task> {
@@ -313,6 +360,11 @@ fn proto_task_to_core(t: herd_proto::Task) -> Task {
         branch: t.branch,
         source_branch: None,
         worktree_id: None,
+        worktree_path: if t.worktree_path.is_empty() {
+            None
+        } else {
+            Some(t.worktree_path)
+        },
         agent_pid: t.agent.as_ref().and_then(|a| {
             if a.pid > 0 {
                 Some(a.pid)
