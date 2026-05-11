@@ -93,3 +93,36 @@ impl Visit for MessageVisitor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    #[test]
+    fn test_in_memory_layer_captures_events() {
+        let buf = LogBuffer::new();
+        let layer = InMemoryLogLayer::new(buf.clone());
+
+        // Use a thread-local subscriber so we don't conflict with other tests
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::EnvFilter::new("herd_tui=debug"))
+            .with(layer);
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!("hello from test");
+            tracing::debug!(key = "Enter", "key event");
+        });
+
+        let lines = buf.drain();
+        assert!(
+            lines.len() == 2,
+            "expected 2 lines, got {}: {:?}",
+            lines.len(),
+            lines
+        );
+        assert!(lines[0].contains("hello from test"), "line 0: {}", lines[0]);
+        assert!(lines[1].contains("key event"), "line 1: {}", lines[1]);
+    }
+}

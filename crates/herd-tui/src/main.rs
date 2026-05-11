@@ -134,8 +134,7 @@ async fn main() -> Result<()> {
     let in_memory_layer = tui::log_layer::InMemoryLogLayer::new(log_buffer.clone());
 
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::new("herd_tui=debug"))
-        .with(tracing_subscriber::fmt::layer().with_writer(|| std::io::stderr()))
+        .with(tracing_subscriber::EnvFilter::new("herd=debug"))
         .with(in_memory_layer)
         .init();
 

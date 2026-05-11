@@ -65,6 +65,8 @@ impl App {
 
         let mut event_loop = EventLoop::new(250);
 
+        tracing::info!("TUI started, keyboard_enhanced={keyboard_enhanced}");
+
         self.action_tx.send(Action::LoadDashboard)?;
 
         loop {
