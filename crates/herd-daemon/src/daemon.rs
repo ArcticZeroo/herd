@@ -92,7 +92,7 @@ impl Daemon {
     }
 
     /// Run the daemon: write PID file, register projects, start gRPC, wait for shutdown.
-    pub async fn run(&self, port: u16) -> Result<()> {
+    pub async fn run(&self, port: u16, log_broadcast: crate::log_broadcast::LogBroadcast) -> Result<()> {
         let data = data_dir();
         let pid_path = data.join("herd.pid");
 
@@ -124,6 +124,7 @@ impl Daemon {
             start_time: std::time::Instant::now(),
             shutdown_flag: std::sync::atomic::AtomicBool::new(false),
             shutdown_tx: self.shutdown_tx.clone(),
+            log_broadcast,
         });
 
         // Start gRPC server with graceful shutdown support
@@ -423,6 +424,7 @@ mod tests {
             start_time: Instant::now(),
             shutdown_flag: AtomicBool::new(false),
             shutdown_tx: test_shutdown_tx,
+            log_broadcast: crate::log_broadcast::LogBroadcast::new(64),
         });
 
         // Bind to a random port

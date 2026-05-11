@@ -72,6 +72,8 @@ impl App {
         loop {
             // Drain tracing log buffer every iteration
             self.state.log_viewer.drain_from(&self.log_buffer);
+            // Drain daemon log buffer (received via gRPC streaming)
+            self.state.log_viewer.drain_from(&self.state.daemon_log_buffer);
 
             let theme = &self.theme;
             let state = &self.state;

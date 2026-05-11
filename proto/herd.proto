@@ -46,6 +46,7 @@ service DaemonService {
   rpc GetDaemonInfo(google.protobuf.Empty) returns (DaemonInfo);
   rpc Shutdown(ShutdownRequest)            returns (google.protobuf.Empty);
   rpc Ping(google.protobuf.Empty)          returns (google.protobuf.Empty);
+  rpc StreamLogs(StreamLogsRequest)        returns (stream LogEntry);
 }
 
 // ─────────────────────────────────────────────
@@ -280,4 +281,15 @@ message DaemonInfo {
 
 message ShutdownRequest {
   bool force = 1;
+}
+
+message StreamLogsRequest {
+  string min_level = 1;  // "DEBUG", "INFO", "WARN", "ERROR" — default: DEBUG
+}
+
+message LogEntry {
+  string timestamp = 1;
+  string level     = 2;
+  string target    = 3;
+  string message   = 4;
 }

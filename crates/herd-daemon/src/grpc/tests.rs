@@ -44,6 +44,7 @@ fn test_state() -> Arc<AppState> {
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
         shutdown_tx,
+        log_broadcast: crate::log_broadcast::LogBroadcast::new(64),
     })
 }
 

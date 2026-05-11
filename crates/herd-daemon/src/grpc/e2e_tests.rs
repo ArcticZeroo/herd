@@ -102,6 +102,7 @@ async fn setup_e2e_server(
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
         shutdown_tx: shutdown_tx.clone(),
+        log_broadcast: crate::log_broadcast::LogBroadcast::new(64),
     });
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

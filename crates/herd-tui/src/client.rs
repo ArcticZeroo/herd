@@ -9,6 +9,7 @@ use herd_proto::{
     project_service_client::ProjectServiceClient,
     task_service_client::TaskServiceClient,
     agent_service_client::AgentServiceClient,
+    daemon_service_client::DaemonServiceClient,
 };
 
 /// Configuration for connecting to the daemon.
@@ -32,6 +33,7 @@ pub struct DaemonClient {
     project_client: Option<ProjectServiceClient<tonic::transport::Channel>>,
     task_client: Option<TaskServiceClient<tonic::transport::Channel>>,
     agent_client: Option<AgentServiceClient<tonic::transport::Channel>>,
+    daemon_client: Option<DaemonServiceClient<tonic::transport::Channel>>,
 }
 
 impl DaemonClient {
@@ -43,6 +45,7 @@ impl DaemonClient {
             project_client: None,
             task_client: None,
             agent_client: None,
+            daemon_client: None,
         }
     }
 
@@ -54,13 +57,15 @@ impl DaemonClient {
 
         let project_client = ProjectServiceClient::new(channel.clone());
         let task_client = TaskServiceClient::new(channel.clone());
-        let agent_client = AgentServiceClient::new(channel);
+        let agent_client = AgentServiceClient::new(channel.clone());
+        let daemon_client = DaemonServiceClient::new(channel);
 
         Ok(Self {
             _config: config,
             project_client: Some(project_client),
             task_client: Some(task_client),
             agent_client: Some(agent_client),
+            daemon_client: Some(daemon_client),
         })
     }
 
@@ -310,6 +315,25 @@ impl DaemonClient {
     pub async fn open_agent_terminal(&self, _task_id: TaskId) -> Result<()> {
         // Opening a terminal is a local operation, not a gRPC call.
         Ok(())
+    }
+
+    /// Subscribe to the daemon's log stream. Returns a tonic streaming response.
+    pub async fn stream_daemon_logs(
+        &self,
+    ) -> Result<tonic::Streaming<herd_proto::LogEntry>> {
+        let mut client = self
+            .daemon_client
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not connected"))?;
+
+        let resp = client
+            .stream_logs(herd_proto::StreamLogsRequest {
+                min_level: "DEBUG".to_string(),
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("StreamLogs RPC: {e}"))?;
+
+        Ok(resp.into_inner())
     }
 }
 

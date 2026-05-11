@@ -32,6 +32,8 @@ pub struct AppState {
     pub task_wizard: TaskWizardState,
     pub log_viewer: LogState,
     pub unmanaged_sessions: Vec<herd_core::copilot_sessions::CopilotSession>,
+    /// Buffer for daemon log entries received via gRPC streaming.
+    pub daemon_log_buffer: crate::tui::log_layer::LogBuffer,
 }
 
 impl AppState {
@@ -56,6 +58,7 @@ impl AppState {
             task_wizard: TaskWizardState::default(),
             log_viewer: LogState::new(),
             unmanaged_sessions: Vec::new(),
+            daemon_log_buffer: crate::tui::log_layer::LogBuffer::new(),
         }
     }
 

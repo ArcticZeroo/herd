@@ -26,7 +26,7 @@ impl LogBuffer {
         std::mem::take(&mut *buf)
     }
 
-    fn push(&self, line: String) {
+    pub fn push(&self, line: String) {
         let mut buf = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         buf.push(line);
     }
@@ -107,7 +107,7 @@ mod tests {
 
         // Use a thread-local subscriber so we don't conflict with other tests
         let subscriber = tracing_subscriber::registry()
-            .with(tracing_subscriber::EnvFilter::new("herd_tui=debug"))
+            .with(tracing_subscriber::EnvFilter::new("debug"))
             .with(layer);
 
         tracing::subscriber::with_default(subscriber, || {

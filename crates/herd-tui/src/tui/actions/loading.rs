@@ -97,6 +97,30 @@ pub fn handle_dashboard_loaded(
             "Reconnected to daemon".to_string(),
         ));
     }
+
+    // Start daemon log subscription on first successful connect
+    if !state.has_ever_connected {
+        let client = state.client.clone();
+        let log_buffer = state.daemon_log_buffer.clone();
+        tokio::spawn(async move {
+            match client.stream_daemon_logs().await {
+                Ok(mut stream) => {
+                    tracing::debug!("daemon log stream connected");
+                    while let Ok(Some(entry)) = stream.message().await {
+                        let line = format!(
+                            "[{}] {} {}: {}",
+                            entry.timestamp, entry.level, entry.target, entry.message,
+                        );
+                        log_buffer.push(line);
+                    }
+                    tracing::debug!("daemon log stream ended");
+                }
+                Err(e) => {
+                    tracing::warn!("failed to subscribe to daemon logs: {e}");
+                }
+            }
+        });
+    }
     state.has_ever_connected = true;
 
     // Filter sessions: keep only those not already managed by a task.

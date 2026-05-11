@@ -6,6 +6,7 @@ use clap::Parser;
 use herd_core::config::HerdConfig;
 use herd_daemon::cli::{Cli, Commands};
 use herd_daemon::daemon::{data_dir, Daemon};
+use herd_daemon::log_broadcast::{BroadcastLogLayer, LogBroadcast};
 use herd_daemon::pid;
 
 #[tokio::main]
@@ -24,9 +25,17 @@ async fn main() -> Result<()> {
             config,
             foreground: _,
         } => {
-            // Initialize logging
-            tracing_subscriber::fmt()
-                .with_env_filter("herd_daemon=debug")
+            // Initialize logging with broadcast layer for gRPC log streaming
+            use tracing_subscriber::layer::SubscriberExt;
+            use tracing_subscriber::util::SubscriberInitExt;
+
+            let log_broadcast = LogBroadcast::new(1024);
+            let broadcast_layer = BroadcastLogLayer::new(&log_broadcast);
+
+            tracing_subscriber::registry()
+                .with(tracing_subscriber::EnvFilter::new("herd_daemon=debug"))
+                .with(tracing_subscriber::fmt::layer())
+                .with(broadcast_layer)
                 .init();
 
             tracing::info!("herd daemon starting...");
@@ -57,7 +66,7 @@ async fn main() -> Result<()> {
 
             // Create and run daemon
             let daemon = Daemon::new(herd_config).await?;
-            daemon.run(port).await?;
+            daemon.run(port, log_broadcast).await?;
 
             tracing::info!("herd daemon shut down cleanly");
         }

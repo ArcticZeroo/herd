@@ -49,6 +49,7 @@ async fn setup_test_server() -> (
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
         shutdown_tx: shutdown_tx.clone(),
+        log_broadcast: crate::log_broadcast::LogBroadcast::new(64),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
@@ -366,6 +367,7 @@ async fn test_task_archival_flow() {
         start_time: Instant::now(),
         shutdown_flag: AtomicBool::new(false),
         shutdown_tx: shutdown_tx.clone(),
+        log_broadcast: crate::log_broadcast::LogBroadcast::new(64),
     });
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
