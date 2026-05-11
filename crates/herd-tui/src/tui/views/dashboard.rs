@@ -83,6 +83,25 @@ impl View for DashboardView {
         let flat_items = flatten_dashboard_items(state);
         let item_count = flat_items.len();
 
+        // ── Delete confirmation mode ──
+        if let Some(pending_id) = state.dashboard.confirm_delete {
+            match (key.modifiers, key.code) {
+                (KeyModifiers::NONE, KeyCode::Char('y') | KeyCode::Char('x') | KeyCode::Delete) => {
+                    state.dashboard.confirm_delete = None;
+                    let _ = action_tx.send(Action::DeleteTask(pending_id));
+                }
+                (KeyModifiers::NONE, KeyCode::Char('n') | KeyCode::Esc) => {
+                    state.dashboard.confirm_delete = None;
+                    let _ = action_tx.send(Action::ShowNotification("Delete cancelled".into()));
+                }
+                _ => {
+                    // Any other key cancels silently
+                    state.dashboard.confirm_delete = None;
+                }
+            }
+            return true;
+        }
+
         match (key.modifiers, key.code) {
             (KeyModifiers::NONE, KeyCode::Char('j') | KeyCode::Down) => {
                 if item_count > 0 {
@@ -141,7 +160,7 @@ impl View for DashboardView {
             }
             (KeyModifiers::NONE, KeyCode::Char('x') | KeyCode::Delete) => {
                 if let Some(DashboardItem::Task(task_id)) = flat_items.get(state.dashboard.selected_index) {
-                    let _ = action_tx.send(Action::DeleteTask(*task_id));
+                    state.dashboard.confirm_delete = Some(*task_id);
                 }
                 true
             }
@@ -457,6 +476,25 @@ impl DashboardView {
     }
 
     fn render_hint_bar(&self, frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
+        // Show confirmation prompt if pending delete
+        if let Some(task_id) = state.dashboard.confirm_delete {
+            let task_name = state.tasks.iter()
+                .find(|t| t.id == task_id)
+                .map(|t| t.name.as_str())
+                .unwrap_or("task");
+            let confirm = Line::from(vec![
+                Span::styled(" ⚠ Delete \"", ratatui::style::Style::default().fg(theme.notification_warning)),
+                Span::styled(task_name, ratatui::style::Style::default().fg(theme.notification_warning).add_modifier(Modifier::BOLD)),
+                Span::styled("\"?  ", ratatui::style::Style::default().fg(theme.notification_warning)),
+                Span::styled("[y]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" yes  ", theme.dimmed()),
+                Span::styled("[n]", ratatui::style::Style::default().fg(theme.accent)),
+                Span::styled(" no", theme.dimmed()),
+            ]);
+            frame.render_widget(Paragraph::new(confirm).style(theme.base()), area);
+            return;
+        }
+
         use crate::tui::keybindings::keys as K;
         let flat = flatten_dashboard_items(state);
         let selected = flat.get(state.dashboard.selected_index);

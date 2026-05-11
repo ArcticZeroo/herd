@@ -528,13 +528,15 @@ mod tests {
         let mut app = dashboard_with_tasks();
         let task_id = app.state.tasks[0].id;
 
-        // Select first task (already at index 0).
+        // First 'x' sets confirm_delete, second 'y' confirms.
         app.send_char('x');
+        assert!(app.state.dashboard.confirm_delete.is_some(), "should be in confirm mode");
+        app.send_char('y');
         let actions = app.collect_actions();
 
         assert!(
             actions.iter().any(|a| matches!(a, Action::DeleteTask(id) if *id == task_id)),
-            "pressing 'x' should send DeleteTask for the selected task"
+            "pressing 'x' then 'y' should send DeleteTask for the selected task"
         );
     }
 
@@ -544,11 +546,13 @@ mod tests {
         let task_id = app.state.tasks[0].id;
 
         app.send_key(KeyCode::Delete);
+        assert!(app.state.dashboard.confirm_delete.is_some());
+        app.send_char('y');
         let actions = app.collect_actions();
 
         assert!(
             actions.iter().any(|a| matches!(a, Action::DeleteTask(id) if *id == task_id)),
-            "pressing Delete key should send DeleteTask"
+            "pressing Delete then 'y' should send DeleteTask"
         );
     }
 
@@ -631,6 +635,8 @@ mod tests {
         assert_eq!(app.state.dashboard.selected_index, 1);
 
         app.send_char('x');
+        assert!(app.state.dashboard.confirm_delete.is_some());
+        app.send_char('y');
         let actions = app.collect_actions();
         assert!(
             actions.iter().any(|a| matches!(a, Action::DeleteTask(id) if *id == second_task_id)),

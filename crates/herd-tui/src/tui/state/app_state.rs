@@ -112,6 +112,8 @@ impl AppState {
 pub struct DashboardState {
     pub selected_index: usize,
     pub scroll_offset: usize,
+    /// Task pending deletion confirmation. Set by [x], confirmed by [y], cancelled by [n]/[Esc].
+    pub confirm_delete: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Default)]
