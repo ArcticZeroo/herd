@@ -136,6 +136,29 @@ impl Daemon {
                 },
             );
 
+        // Persist detected agent session IDs to the database
+        let session_persist_handle = {
+            let db = Arc::clone(&self.db);
+            let mut rx = self.process_manager.take_session_rx()
+                .expect("session_rx already taken");
+            tokio::spawn(async move {
+                while let Some(evt) = rx.recv().await {
+                    tracing::info!(
+                        task_id = %evt.task_id,
+                        session_id = %evt.session_id,
+                        "persisting detected agent session ID"
+                    );
+                    if let Err(e) = db.update_agent_session_id(&evt.task_id, &evt.session_id) {
+                        tracing::warn!(
+                            task_id = %evt.task_id,
+                            error = %e,
+                            "failed to persist agent session ID"
+                        );
+                    }
+                }
+            })
+        };
+
         // Wait for Ctrl+C or broadcast shutdown
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
@@ -159,6 +182,10 @@ impl Daemon {
             handle.abort();
             let _ = handle.await;
         }
+
+        // Stop session persist task
+        session_persist_handle.abort();
+        let _ = session_persist_handle.await;
 
         // Wait for the gRPC server to finish (it received shutdown via its own receiver)
         match server_handle.await {

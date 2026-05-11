@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 use herd_core::config::ResolvedProjectConfig;
@@ -88,6 +88,13 @@ pub(super) struct SpawnConfig {
 
 // ─── ProcessManager ─────────────────────────────────────────────────
 
+/// Emitted when the SessionDetector finds a session ID in agent output.
+#[derive(Debug, Clone)]
+pub struct SessionDetected {
+    pub task_id: String,
+    pub session_id: String,
+}
+
 /// Manages agent process lifecycles.
 pub struct ProcessManager {
     processes: Arc<DashMap<String, ManagedProcess>>,
@@ -95,24 +102,34 @@ pub struct ProcessManager {
     pty_registry: Arc<PtyRegistry>,
     status_tx: watch::Sender<(String, ProcessStatus)>,
     status_rx: watch::Receiver<(String, ProcessStatus)>,
+    session_tx: mpsc::UnboundedSender<SessionDetected>,
+    session_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<SessionDetected>>>,
 }
 
 impl ProcessManager {
     pub fn new(pty_registry: Arc<PtyRegistry>) -> Self {
         let (status_tx, status_rx) =
             watch::channel((String::new(), ProcessStatus::Starting));
+        let (session_tx, session_rx) = mpsc::unbounded_channel();
         Self {
             processes: Arc::new(DashMap::new()),
             spawn_configs: DashMap::new(),
             pty_registry,
             status_tx,
             status_rx,
+            session_tx,
+            session_rx: std::sync::Mutex::new(Some(session_rx)),
         }
     }
 
     /// Subscribe to process status changes.
     pub fn subscribe_status(&self) -> watch::Receiver<(String, ProcessStatus)> {
         self.status_rx.clone()
+    }
+
+    /// Take the session-detected receiver. Can only be called once.
+    pub fn take_session_rx(&self) -> Option<mpsc::UnboundedReceiver<SessionDetected>> {
+        self.session_rx.lock().ok()?.take()
     }
 
     /// Spawn an agent process, register it, and start monitoring.
@@ -207,10 +224,13 @@ impl ProcessManager {
         let session_for_stdout = Arc::clone(&pty_session);
         let session_for_stderr = Arc::clone(&pty_session);
         let detector_for_stdout = Arc::clone(&session_detector);
+        let session_event_tx = self.session_tx.clone();
+        let task_id_for_stdout = task_id.to_string();
 
         if let Some(mut out) = stdout {
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
+                let mut session_notified = false;
                 loop {
                     match out.read(&mut buf).await {
                         Ok(0) => break,
@@ -218,6 +238,16 @@ impl ProcessManager {
                             let chunk = &buf[..n];
                             detector_for_stdout.feed(chunk);
                             session_for_stdout.push_output(Bytes::copy_from_slice(chunk));
+                            // Persist session ID to DB once detected
+                            if !session_notified {
+                                if let Some(sid) = detector_for_stdout.session_id() {
+                                    let _ = session_event_tx.send(SessionDetected {
+                                        task_id: task_id_for_stdout.clone(),
+                                        session_id: sid,
+                                    });
+                                    session_notified = true;
+                                }
+                            }
                         }
                         Err(_) => break,
                     }
