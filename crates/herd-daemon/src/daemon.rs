@@ -159,6 +159,34 @@ impl Daemon {
             })
         };
 
+        // Watch for agent process exits and update DB task status accordingly
+        let process_status_handle = {
+            let db = Arc::clone(&self.db);
+            let mut status_rx = self.process_manager.subscribe_status();
+            tokio::spawn(async move {
+                loop {
+                    if status_rx.changed().await.is_err() {
+                        break; // sender dropped
+                    }
+                    let (task_id, status) = status_rx.borrow_and_update().clone();
+                    if task_id.is_empty() {
+                        continue; // initial dummy value
+                    }
+                    match status {
+                        crate::agent::ProcessStatus::Crashed => {
+                            tracing::warn!(task_id = %task_id, "agent crashed, marking task failed");
+                            db.update_task_status(&task_id, "failed").ok();
+                        }
+                        crate::agent::ProcessStatus::Exited => {
+                            tracing::info!(task_id = %task_id, "agent exited cleanly, marking task paused");
+                            db.update_task_status(&task_id, "paused").ok();
+                        }
+                        _ => {}
+                    }
+                }
+            })
+        };
+
         // Wait for Ctrl+C or broadcast shutdown
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
@@ -186,6 +214,10 @@ impl Daemon {
         // Stop session persist task
         session_persist_handle.abort();
         let _ = session_persist_handle.await;
+
+        // Stop process status watcher
+        process_status_handle.abort();
+        let _ = process_status_handle.await;
 
         // Wait for the gRPC server to finish (it received shutdown via its own receiver)
         match server_handle.await {
