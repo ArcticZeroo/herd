@@ -4,8 +4,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
@@ -173,38 +172,66 @@ impl ProcessManager {
 
         info!(task_id, cmd = %cmd, cwd = %cwd.display(), "spawning agent");
 
-        // On Windows, spawn through `cmd /c` so that .cmd/.bat shims (e.g. npm
-        // global installs) are resolved via PATH. Direct Command::new("copilot")
-        // won't find "copilot.cmd".
-        #[cfg(windows)]
-        let mut child = Command::new("cmd")
-            .arg("/c")
-            .arg(cmd)
-            .args(&full_args)
-            .current_dir(&cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
+        // Use a real PTY so the agent process sees an interactive terminal.
+        // This is required for tools like copilot CLI that check isatty().
+        let pty_system = native_pty_system();
+        let pty_pair = pty_system
+            .openpty(PtySize {
+                rows: 24,
+                cols: 120,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| AgentError::StartFailed {
-                reason: format!("failed to spawn {:?}: {}", cmd, e),
+                reason: format!("failed to open PTY: {e}"),
             })?;
+
+        // Build the command via portable-pty's CommandBuilder.
+        // On Windows, wrap in `cmd /c` so .cmd shims resolve via PATH.
+        #[cfg(windows)]
+        let pty_cmd = {
+            let mut c = CommandBuilder::new("cmd");
+            c.arg("/c");
+            c.arg(cmd);
+            for a in &full_args {
+                c.arg(a);
+            }
+            c.cwd(&cwd);
+            c
+        };
 
         #[cfg(not(windows))]
-        let mut child = Command::new(cmd)
-            .args(&full_args)
-            .current_dir(&cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
+        let pty_cmd = {
+            let mut c = CommandBuilder::new(cmd);
+            for a in &full_args {
+                c.arg(a);
+            }
+            c.cwd(&cwd);
+            c
+        };
+
+        let child = pty_pair
+            .slave
+            .spawn_command(pty_cmd)
             .map_err(|e| AgentError::StartFailed {
-                reason: format!("failed to spawn {:?}: {}", cmd, e),
+                reason: format!("failed to spawn {:?}: {e}", cmd),
             })?;
 
-        let pid = child.id().ok_or(AgentError::StartFailed {
+        let pid = child.process_id().ok_or(AgentError::StartFailed {
             reason: "process exited immediately".into(),
         })?;
+
+        // Get the PTY master reader for output streaming
+        let pty_master_reader = pty_pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| AgentError::StartFailed {
+                reason: format!("failed to clone PTY reader: {e}"),
+            })?;
+
+        // Keep a handle to the master writer for potential stdin forwarding
+        // (Drop slave side - child already has it)
+        drop(pty_pair.slave);
 
         // Create a session detector configured for this agent type
         let session_detector = Arc::new(SessionDetector::for_agent_type(
@@ -218,60 +245,43 @@ impl ProcessManager {
         // Create a PTY session in the registry for this task.
         let pty_session = self.pty_registry.create_session(task_id.to_string(), 8192);
 
-        // Pipe stdout into PtySession and session detector.
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let session_for_stdout = Arc::clone(&pty_session);
-        let session_for_stderr = Arc::clone(&pty_session);
-        let detector_for_stdout = Arc::clone(&session_detector);
+        // Pipe PTY master output into PtySession and session detector.
+        // portable-pty uses synchronous I/O, so read in a blocking thread.
+        let session_for_pty = Arc::clone(&pty_session);
+        let detector_for_pty = Arc::clone(&session_detector);
         let session_event_tx = self.session_tx.clone();
-        let task_id_for_stdout = task_id.to_string();
+        let task_id_for_pty = task_id.to_string();
 
-        if let Some(mut out) = stdout {
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                let mut session_notified = false;
-                loop {
-                    match out.read(&mut buf).await {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            let chunk = &buf[..n];
-                            detector_for_stdout.feed(chunk);
-                            session_for_stdout.push_output(Bytes::copy_from_slice(chunk));
-                            // Persist session ID to DB once detected
-                            if !session_notified {
-                                if let Some(sid) = detector_for_stdout.session_id() {
-                                    let _ = session_event_tx.send(SessionDetected {
-                                        task_id: task_id_for_stdout.clone(),
-                                        session_id: sid,
-                                    });
-                                    session_notified = true;
-                                }
+        tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let mut reader = pty_master_reader;
+            let mut buf = [0u8; 4096];
+            let mut session_notified = false;
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let chunk = &buf[..n];
+                        detector_for_pty.feed(chunk);
+                        session_for_pty.push_output(Bytes::copy_from_slice(chunk));
+                        if !session_notified {
+                            if let Some(sid) = detector_for_pty.session_id() {
+                                let _ = session_event_tx.send(SessionDetected {
+                                    task_id: task_id_for_pty.clone(),
+                                    session_id: sid,
+                                });
+                                session_notified = true;
                             }
                         }
-                        Err(_) => break,
+                    }
+                    Err(e) => {
+                        // On Windows, ConPTY returns an error when the child exits
+                        tracing::debug!(error = %e, "PTY read ended");
+                        break;
                     }
                 }
-            });
-        }
-
-        if let Some(mut err) = stderr {
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                loop {
-                    match err.read(&mut buf).await {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            session_for_stderr.push_output(Bytes::copy_from_slice(&buf[..n]));
-                        }
-                        Err(_) => break,
-                    }
-                }
-            });
-        }
-
-        // Drop stdin — prompt is passed via -p args, not stdin.
-        drop(child.stdin.take());
+            }
+        });
 
         let managed = ManagedProcess {
             task_id: task_id.to_string(),
@@ -464,24 +474,16 @@ impl ProcessManager {
 
     // ── internal ────────────────────────────────────────────────────
 
-    fn start_monitor(&self, task_id: String, mut child: tokio::process::Child) {
+    fn start_monitor(&self, task_id: String, mut child: Box<dyn portable_pty::Child + Send>) {
         let processes = Arc::clone(&self.processes);
         let status_tx = self.status_tx.clone();
 
-        tokio::spawn(async move {
-            // Poll for exit using try_wait to avoid potential hangs
-            // with piped I/O on Windows.
-            let exit_status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break Ok(status),
-                    Ok(None) => {
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
-                    Err(e) => break Err(e),
-                }
-            };
+        // portable-pty child uses synchronous wait, so run in a blocking thread
+        tokio::task::spawn_blocking(move || {
+            // Wait for the child to exit
+            let exit_status = child.wait();
 
-            let code = exit_status.ok().and_then(|s| s.code());
+            let code = exit_status.ok().map(|s| s.exit_code());
             let crashed = code.is_some_and(|c| c != 0);
 
             let new_status = if crashed {
@@ -494,7 +496,7 @@ impl ProcessManager {
                 // Don't overwrite a Stopped status set by explicit stop_agent.
                 if entry.status != ProcessStatus::Stopped {
                     entry.status = new_status;
-                    entry.exit_code = code;
+                    entry.exit_code = code.map(|c| c as i32);
                     entry.exited_at = Some(Utc::now());
                 }
             }
