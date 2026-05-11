@@ -142,6 +142,21 @@ impl LogState {
         }
     }
 
+    /// Drain all pending lines from the log buffer into the viewer.
+    /// This is the only way to add lines — forces all logging through tracing.
+    pub fn drain_from(&mut self, buffer: &crate::tui::log_layer::LogBuffer) {
+        for line in buffer.drain() {
+            self.lines.push(line);
+        }
+        if self.lines.len() > self.max_lines {
+            let excess = self.lines.len() - self.max_lines;
+            self.lines.drain(..excess);
+            self.scroll_offset = self.scroll_offset.saturating_sub(excess);
+        }
+    }
+
+    /// Direct push — test only.
+    #[cfg(test)]
     pub fn push_line(&mut self, line: String) {
         self.lines.push(line);
         if self.lines.len() > self.max_lines {

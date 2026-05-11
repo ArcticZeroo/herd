@@ -69,9 +69,7 @@ impl App {
 
         loop {
             // Drain tracing log buffer every iteration
-            for line in self.log_buffer.drain() {
-                self.state.log_viewer.push_line(line);
-            }
+            self.state.log_viewer.drain_from(&self.log_buffer);
 
             let theme = &self.theme;
             let state = &self.state;
@@ -113,18 +111,20 @@ impl App {
             AppEvent::Key(key) => {
                 let active_view = self.view_stack.active_id();
                 let global_handled = self.handle_global_key(key);
-                let now = chrono::Local::now().format("%H:%M:%S");
-                self.state.log_viewer.push_line(format!(
-                    "[{now}] KEY {:?} on {:?} global_handled={}",
-                    key.code, active_view, global_handled
-                ));
+                tracing::debug!(
+                    key = ?key.code,
+                    view = ?active_view,
+                    global_handled,
+                    "key event"
+                );
                 if !global_handled {
                     let view = self.view_stack.active_view_mut();
                     let view_handled = view.handle_key(key, &mut self.state, &self.action_tx);
-                    self.state.log_viewer.push_line(format!(
-                        "[{now}] VIEW handle_key={} new_active={:?}",
-                        view_handled, self.view_stack.active_id()
-                    ));
+                    tracing::debug!(
+                        view_handled,
+                        new_active = ?self.view_stack.active_id(),
+                        "view handle_key"
+                    );
                 }
             }
             AppEvent::Resize(w, h) => {

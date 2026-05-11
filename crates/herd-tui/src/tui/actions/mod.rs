@@ -115,8 +115,7 @@ impl ActionHandler {
         match &action {
             Action::HealthCheck | Action::ClearNotification => {}
             other => {
-                let now = chrono::Local::now().format("%H:%M:%S");
-                state.log_viewer.push_line(format!("[{now}] {:?}", summary(other)));
+                tracing::debug!(action = ?summary(other), "dispatch");
             }
         }
 
