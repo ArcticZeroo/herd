@@ -77,6 +77,8 @@ message Task {
   optional AgentStatus agent = 10;
   // Human-readable status detail (e.g. spawn failure reason)
   string status_message = 11;
+  // Copilot session ID for resumption / dedup
+  string agent_session_id = 12;
 }
 
 enum TaskStatus {

@@ -68,6 +68,11 @@ impl App {
         self.action_tx.send(Action::LoadDashboard)?;
 
         loop {
+            // Drain tracing log buffer every iteration
+            for line in self.log_buffer.drain() {
+                self.state.log_viewer.push_line(line);
+            }
+
             let theme = &self.theme;
             let state = &self.state;
             let view = self.view_stack.active_view();
@@ -126,11 +131,6 @@ impl App {
                 self.state.terminal_size = (w, h);
             }
             AppEvent::Tick => {
-                // Drain tracing log buffer into log viewer
-                for line in self.log_buffer.drain() {
-                    self.state.log_viewer.push_line(line);
-                }
-
                 // Health check: if disconnected, try to reconnect every tick (~250ms)
                 // If connected, do a periodic check every ~30s (120 ticks)
                 self.tick_count += 1;

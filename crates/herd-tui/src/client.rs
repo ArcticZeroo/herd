@@ -375,7 +375,11 @@ fn proto_task_to_core(t: herd_proto::Task) -> Task {
         status: proto_task_status_to_core(t.status),
         agent_status: proto_agent_to_core(t.agent),
         initial_prompt: None,
-        agent_session_id: None,
+        agent_session_id: if t.agent_session_id.is_empty() {
+            None
+        } else {
+            Some(t.agent_session_id)
+        },
         agent_type: None,
         status_message: if t.status_message.is_empty() {
             None

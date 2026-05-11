@@ -80,6 +80,7 @@ pub fn task_row_to_proto_with_message(
         updated_at: parse_timestamp(&row.updated_at),
         agent,
         status_message,
+        agent_session_id: row.agent_session_id.unwrap_or_default(),
     }
 }
 
