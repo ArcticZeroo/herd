@@ -91,12 +91,13 @@ pub fn handle_dashboard_loaded(
     state.tasks = tasks;
     state.loading = false;
 
-    if was_disconnected {
+    if was_disconnected && state.has_ever_connected {
         tracing::info!("reconnected to daemon");
-        state.notification = Some(crate::tui::state::Notification::info(
+        send_or_warn(&state.action_tx, Action::ShowNotification(
             "Reconnected to daemon".to_string(),
         ));
     }
+    state.has_ever_connected = true;
 
     // Filter sessions: keep only those not already managed by a task.
     let managed_session_ids: std::collections::HashSet<&str> = state

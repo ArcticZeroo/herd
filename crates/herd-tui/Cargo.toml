@@ -24,6 +24,7 @@ chrono = { workspace = true }
 uuid = { workspace = true }
 clap = { workspace = true }
 directories = { workspace = true }
+strip-ansi-escapes = { workspace = true }
 dunce = "1"
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

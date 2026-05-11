@@ -5,6 +5,16 @@ use super::{Action, send_or_warn};
 use crate::tui::state::AppState;
 use crate::tui::views::{ViewId, ViewStack};
 
+/// Strip ANSI escape sequences from raw PTY output and split into lines.
+fn strip_ansi_lines(raw: &[u8]) -> Vec<String> {
+    let stripped = strip_ansi_escapes::strip(raw);
+    let text = String::from_utf8_lossy(&stripped);
+    text.lines()
+        .map(|l| l.to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
 pub fn handle_create_task(state: &mut AppState, req: CreateTaskRequest) {
     let client = state.client.clone();
     let tx = state.action_tx.clone();
@@ -87,12 +97,8 @@ pub fn handle_attach_to_task(
     tokio::spawn(async move {
         match client.attach_agent_stream(task_id).await {
             Ok((scrollback, mut stream)) => {
-                // Convert scrollback bytes to lines
-                let scrollback_text = String::from_utf8_lossy(&scrollback);
-                let initial_lines: Vec<String> = scrollback_text
-                    .lines()
-                    .map(|l| l.to_string())
-                    .collect();
+                // Convert scrollback bytes to lines (strip ANSI escapes)
+                let initial_lines = strip_ansi_lines(&scrollback);
                 if !initial_lines.is_empty() {
                     send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines: initial_lines });
                 }
@@ -104,8 +110,7 @@ pub fn handle_attach_to_task(
                             use herd_proto::agent_output::Payload;
                             match msg.payload {
                                 Some(Payload::StdoutData(data)) => {
-                                    let text = String::from_utf8_lossy(&data);
-                                    let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+                                    let lines = strip_ansi_lines(&data);
                                     if !lines.is_empty() {
                                         send_or_warn(&tx, Action::AgentOutputLoaded { task_id, lines });
                                     }

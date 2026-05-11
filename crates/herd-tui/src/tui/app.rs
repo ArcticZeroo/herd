@@ -1,7 +1,10 @@
 use std::io;
 
 use anyhow::Result;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableMouseCapture, EnableMouseCapture,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -48,6 +51,14 @@ impl App {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         crossterm::execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+
+        // Enable keyboard enhancement if the terminal supports it.
+        // This prevents ghost key events from escape sequences (e.g. Enter → '[' '2' ';' 'R').
+        let keyboard_enhanced = crossterm::execute!(
+            io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::all())
+        ).is_ok();
+
         let backend = CrosstermBackend::new(stdout);
         let mut terminal = Terminal::new(backend)?;
         terminal.clear()?;
@@ -78,6 +89,9 @@ impl App {
             }
         }
 
+        if keyboard_enhanced {
+            let _ = crossterm::execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        }
         disable_raw_mode()?;
         crossterm::execute!(
             terminal.backend_mut(),
@@ -92,9 +106,20 @@ impl App {
     fn handle_event(&mut self, event: AppEvent) {
         match event {
             AppEvent::Key(key) => {
-                if !self.handle_global_key(key) {
+                let active_view = self.view_stack.active_id();
+                let global_handled = self.handle_global_key(key);
+                let now = chrono::Local::now().format("%H:%M:%S");
+                self.state.log_viewer.push_line(format!(
+                    "[{now}] KEY {:?} on {:?} global_handled={}",
+                    key.code, active_view, global_handled
+                ));
+                if !global_handled {
                     let view = self.view_stack.active_view_mut();
-                    view.handle_key(key, &mut self.state, &self.action_tx);
+                    let view_handled = view.handle_key(key, &mut self.state, &self.action_tx);
+                    self.state.log_viewer.push_line(format!(
+                        "[{now}] VIEW handle_key={} new_active={:?}",
+                        view_handled, self.view_stack.active_id()
+                    ));
                 }
             }
             AppEvent::Resize(w, h) => {
@@ -164,6 +189,7 @@ impl App {
                 true
             }
             (KeyModifiers::NONE, KeyCode::Char('2')) if !captures => {
+                tracing::info!("global handler: switching to ProjectBrowser via '2' key");
                 if self.state.projects.is_empty() {
                     self.switch_view_sync(ViewId::Welcome);
                 } else {
@@ -205,6 +231,7 @@ impl App {
                 }
             }
             (KeyModifiers::NONE, KeyCode::Right) if !captures && !self.view_stack.can_pop() => {
+                tracing::info!("global handler: switching to ProjectBrowser via Right arrow");
                 if self.state.projects.is_empty() {
                     false
                 } else {
