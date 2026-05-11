@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use dashmap::DashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 use herd_core::error::PtyError;
@@ -13,6 +13,10 @@ pub type ClientId = String;
 pub struct PtyRegistry {
     sessions: DashMap<String, Arc<PtySession>>,
     attached: DashMap<String, ClientId>,
+    /// PTY master writers keyed by session ID — for forwarding stdin.
+    writers: DashMap<String, Arc<Mutex<Box<dyn std::io::Write + Send>>>>,
+    /// PTY master handles for resize — portable-pty MasterPty.
+    masters: DashMap<String, Arc<Mutex<Box<dyn portable_pty::MasterPty + Send>>>>,
 }
 
 /// Returned on successful attach — contains scrollback replay data and a live stream.
@@ -34,6 +38,8 @@ impl PtyRegistry {
         Self {
             sessions: DashMap::new(),
             attached: DashMap::new(),
+            writers: DashMap::new(),
+            masters: DashMap::new(),
         }
     }
 
@@ -88,6 +94,50 @@ impl PtyRegistry {
     pub fn remove_session(&self, session_id: &str) {
         self.sessions.remove(session_id);
         self.attached.remove(session_id);
+        self.writers.remove(session_id);
+        self.masters.remove(session_id);
+    }
+
+    /// Store a PTY master and its writer for a session (for stdin forwarding and resize).
+    pub fn set_master(
+        &self,
+        session_id: &str,
+        master: Box<dyn portable_pty::MasterPty + Send>,
+        writer: Box<dyn std::io::Write + Send>,
+    ) {
+        self.writers.insert(session_id.to_string(), Arc::new(Mutex::new(writer)));
+        self.masters.insert(session_id.to_string(), Arc::new(Mutex::new(master)));
+    }
+
+    /// Write data to a session's PTY stdin.
+    pub fn write_to_session(&self, session_id: &str, data: &[u8]) -> Result<(), PtyError> {
+        let writer = self.writers.get(session_id).ok_or_else(|| PtyError::SessionNotFound {
+            session_id: session_id.to_string(),
+        })?;
+        let mut w = writer.lock().map_err(|_| PtyError::SessionNotFound {
+            session_id: session_id.to_string(),
+        })?;
+        use std::io::Write;
+        w.write_all(data).map_err(PtyError::Io)?;
+        Ok(())
+    }
+
+    /// Resize a session's PTY.
+    pub fn resize_session(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), PtyError> {
+        let master = self.masters.get(session_id).ok_or_else(|| PtyError::SessionNotFound {
+            session_id: session_id.to_string(),
+        })?;
+        let m = master.lock().map_err(|_| PtyError::SessionNotFound {
+            session_id: session_id.to_string(),
+        })?;
+        m.resize(portable_pty::PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| PtyError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+        Ok(())
     }
 
     /// List all session IDs.

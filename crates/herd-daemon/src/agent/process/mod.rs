@@ -229,8 +229,15 @@ impl ProcessManager {
                 reason: format!("failed to clone PTY reader: {e}"),
             })?;
 
-        // Keep a handle to the master writer for potential stdin forwarding
-        // (Drop slave side - child already has it)
+        // Get the PTY master writer for stdin forwarding
+        let pty_master_writer = pty_pair
+            .master
+            .take_writer()
+            .map_err(|e| AgentError::StartFailed {
+                reason: format!("failed to take PTY writer: {e}"),
+            })?;
+
+        // Drop slave side - child already has it
         drop(pty_pair.slave);
 
         // Create a session detector configured for this agent type
@@ -244,6 +251,9 @@ impl ProcessManager {
 
         // Create a PTY session in the registry for this task.
         let pty_session = self.pty_registry.create_session(task_id.to_string(), 8192);
+
+        // Store master writer + handle for stdin forwarding and resize.
+        self.pty_registry.set_master(task_id, pty_pair.master, pty_master_writer);
 
         // Pipe PTY master output into PtySession and session detector.
         // portable-pty uses synchronous I/O, so read in a blocking thread.
@@ -330,6 +340,9 @@ impl ProcessManager {
         };
 
         info!(task_id, pid, force, "stopping agent");
+
+        // Close the ConPTY first — on Windows this signals the process to exit.
+        self.pty_registry.remove_session(task_id);
 
         if force {
             kill_process(pid).await;

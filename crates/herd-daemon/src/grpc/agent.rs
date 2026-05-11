@@ -4,7 +4,7 @@ use futures::StreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
-use tracing::{info, warn};
+use tracing::warn;
 
 use herd_proto::agent_service_server::AgentService;
 use herd_proto::{
@@ -138,15 +138,18 @@ impl AgentService for AgentServiceImpl {
                 match msg {
                     Ok(input) => match input.payload {
                         Some(agent_input::Payload::StdinData(data)) => {
-                            info!(agent_id = %agent_id, bytes = data.len(), "received stdin data");
+                            if let Err(e) = state.pty_registry.write_to_session(&agent_id, &data) {
+                                warn!(agent_id = %agent_id, error = %e, "failed to write stdin to PTY");
+                            }
                         }
                         Some(agent_input::Payload::Resize(resize)) => {
-                            info!(
-                                agent_id = %agent_id,
-                                cols = resize.cols,
-                                rows = resize.rows,
-                                "resize requested"
-                            );
+                            if let Err(e) = state.pty_registry.resize_session(
+                                &agent_id,
+                                resize.cols as u16,
+                                resize.rows as u16,
+                            ) {
+                                warn!(agent_id = %agent_id, error = %e, "failed to resize PTY");
+                            }
                         }
                         _ => {}
                     },

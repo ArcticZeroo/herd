@@ -111,11 +111,15 @@ async fn test_list_processes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_cleanup_stale() {
-    let pm = ProcessManager::new(test_registry());
+    let registry = test_registry();
+    let pm = ProcessManager::new(Arc::clone(&registry));
     // Spawn a short-lived process.
     pm.spawn_agent("task-stale", &echo_config(), &worktree_path(), None, None)
         .await
         .unwrap();
+
+    // Close the ConPTY so the short-lived process can exit.
+    registry.remove_session("task-stale");
 
     // Wait for the process to exit.
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -131,7 +135,8 @@ async fn test_cleanup_stale() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_restart_policy_never() {
-    let pm = ProcessManager::new(test_registry());
+    let registry = test_registry();
+    let pm = ProcessManager::new(Arc::clone(&registry));
     let managed = pm
         .spawn_agent("task-nr", &echo_config(), &worktree_path(), None, None)
         .await
@@ -139,6 +144,9 @@ async fn test_restart_policy_never() {
 
     // Default policy is Never — process should not auto-restart.
     assert_eq!(managed.restart_policy.strategy, RestartStrategy::Never);
+
+    // Close the ConPTY so the short-lived process can exit.
+    registry.remove_session("task-nr");
 
     // Wait for exit — give Windows enough time.
     for _ in 0..50 {
@@ -158,10 +166,14 @@ async fn test_restart_policy_never() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_process_exit_detection() {
-    let pm = ProcessManager::new(test_registry());
+    let registry = test_registry();
+    let pm = ProcessManager::new(Arc::clone(&registry));
     pm.spawn_agent("task-exit", &echo_config(), &worktree_path(), None, None)
         .await
         .unwrap();
+
+    // Close the ConPTY so the short-lived process can exit.
+    registry.remove_session("task-exit");
 
     // Poll until the monitor detects exit.
     for _ in 0..50 {
