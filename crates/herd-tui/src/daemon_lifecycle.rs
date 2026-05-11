@@ -34,8 +34,8 @@ const OUR_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Returns the status indicating what action was taken.
 pub async fn ensure_daemon(endpoint: &str) -> Result<DaemonStatus> {
     match probe_daemon(endpoint).await {
-        Ok((version, active_agents)) => {
-            evaluate_version(&version, active_agents, endpoint).await
+        Ok(info) => {
+            evaluate_version(&info.version, info.active_agents, endpoint).await
         }
         Err(_) => {
             // Daemon not reachable — start it
@@ -47,8 +47,13 @@ pub async fn ensure_daemon(endpoint: &str) -> Result<DaemonStatus> {
     }
 }
 
-/// Try to connect and get daemon info. Returns (version, active_agents).
-async fn probe_daemon(endpoint: &str) -> Result<(String, u32)> {
+/// Info returned from probing the daemon.
+pub struct DaemonInfo {
+    pub version: String,
+    pub active_agents: u32,
+}
+
+pub async fn probe_daemon(endpoint: &str) -> Result<DaemonInfo> {
     let channel = tonic::transport::Channel::from_shared(endpoint.to_string())?
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(3))
@@ -63,7 +68,10 @@ async fn probe_daemon(endpoint: &str) -> Result<(String, u32)> {
         .context("GetDaemonInfo RPC")?
         .into_inner();
 
-    Ok((info.version, info.active_agents))
+    Ok(DaemonInfo {
+        version: info.version,
+        active_agents: info.active_agents,
+    })
 }
 
 /// Compare versions and decide what to do.
@@ -97,7 +105,7 @@ async fn evaluate_version(
 }
 
 /// Spawn the daemon as a detached background process.
-fn spawn_daemon(endpoint: &str) -> Result<()> {
+pub fn spawn_daemon(endpoint: &str) -> Result<()> {
     let port = extract_port(endpoint);
 
     // Find the daemon binary — same directory as our binary, or on PATH
@@ -162,7 +170,7 @@ async fn restart_daemon(endpoint: &str) -> Result<()> {
 }
 
 /// Poll until daemon responds or timeout.
-async fn wait_for_daemon(endpoint: &str, timeout: Duration) -> Result<()> {
+pub async fn wait_for_daemon(endpoint: &str, timeout: Duration) -> Result<()> {
     let start = std::time::Instant::now();
     loop {
         if probe_daemon(endpoint).await.is_ok() {

@@ -106,6 +106,21 @@ enum Commands {
         /// Path to git root (defaults to current directory)
         path: Option<String>,
     },
+    /// Manage the herd daemon
+    Daemon {
+        #[command(subcommand)]
+        action: DaemonCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum DaemonCommand {
+    /// Stop the running daemon
+    Stop,
+    /// Restart the daemon (stop + start)
+    Restart,
+    /// Show daemon status
+    Status,
 }
 
 #[tokio::main]
@@ -179,6 +194,69 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Register { name, path }) => {
             register::run_register(name.as_deref(), path.as_deref()).await?;
+        }
+        Some(Commands::Daemon { action }) => {
+            use herd_tui::daemon_lifecycle;
+            match action {
+                DaemonCommand::Stop => {
+                    match daemon_lifecycle::probe_daemon(&cli.endpoint).await {
+                        Ok(_) => {
+                            let channel = tonic::transport::Channel::from_shared(cli.endpoint.clone())?
+                                .connect_timeout(std::time::Duration::from_secs(2))
+                                .connect()
+                                .await?;
+                            let mut client = herd_proto::daemon_service_client::DaemonServiceClient::new(channel);
+                            let _ = client.shutdown(herd_proto::ShutdownRequest { force: false }).await;
+                            // Wait for it to go down
+                            for _ in 0..20 {
+                                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                                if daemon_lifecycle::probe_daemon(&cli.endpoint).await.is_err() {
+                                    break;
+                                }
+                            }
+                            eprintln!("Daemon stopped.");
+                        }
+                        Err(_) => {
+                            eprintln!("Daemon is not running.");
+                        }
+                    }
+                }
+                DaemonCommand::Restart => {
+                    match daemon_lifecycle::probe_daemon(&cli.endpoint).await {
+                        Ok(info) => {
+                            eprintln!("Stopping daemon v{}...", info.version);
+                            let channel = tonic::transport::Channel::from_shared(cli.endpoint.clone())?
+                                .connect_timeout(std::time::Duration::from_secs(2))
+                                .connect()
+                                .await?;
+                            let mut client = herd_proto::daemon_service_client::DaemonServiceClient::new(channel);
+                            let _ = client.shutdown(herd_proto::ShutdownRequest { force: false }).await;
+                            for _ in 0..20 {
+                                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                                if daemon_lifecycle::probe_daemon(&cli.endpoint).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            eprintln!("Daemon was not running.");
+                        }
+                    }
+                    daemon_lifecycle::spawn_daemon(&cli.endpoint)?;
+                    daemon_lifecycle::wait_for_daemon(&cli.endpoint, std::time::Duration::from_secs(5)).await?;
+                    eprintln!("Daemon started (v{}).", env!("CARGO_PKG_VERSION"));
+                }
+                DaemonCommand::Status => {
+                    match daemon_lifecycle::probe_daemon(&cli.endpoint).await {
+                        Ok(info) => {
+                            eprintln!("Daemon is running (v{}, {} active agents).", info.version, info.active_agents);
+                        }
+                        Err(_) => {
+                            eprintln!("Daemon is not running.");
+                        }
+                    }
+                }
+            }
         }
         None => {
             // Ensure daemon is running (auto-start/restart as needed)
