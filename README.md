@@ -3,7 +3,7 @@
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)]()
 [![License](https://img.shields.io/badge/license-TBD-lightgrey)]()
 
-A daemon + TUI for managing multiple concurrent AI coding agent sessions across projects.
+A daemon + CLI for managing multiple concurrent AI coding agent sessions across projects.
 
 ## The Problem
 
@@ -17,99 +17,104 @@ If you run AI coding agents (like GitHub Copilot CLI) across several projects, y
 ## How herd Fixes This
 
 - **Daemon-owned PTYs** — a background daemon owns all agent processes via ConPTY. Agents keep running even if you close every terminal window.
-- **Central TUI dashboard** — see all tasks across all projects, search, create new ones, foreground existing ones
+- **fzf-style task picker** — `herd` shows all tasks, fuzzy-filter, select one and it opens in Windows Terminal with the agent running
 - **Git worktree management** — automatically creates isolated worktrees for each task, detects merged branches, cleans up
 - **Session resumption** — tracks Copilot session IDs so you can resume after restarts
-- **Windows Terminal integration** — `herd open <task>` opens a split pane with shell + agent relay
+- **Windows Terminal integration** — opens split panes: shell on one side, agent relay on the other
 
 ## Quick Start
 
 ```powershell
-# Build (requires protoc on PATH)
-cargo build
+# Build (requires protoc)
+cargo build --release
 
-# Start the daemon
-herd-daemon start
+# Install locally
+.\scripts\install.ps1
 
-# Launch the TUI
+# Initialize config
+herd init
+
+# Register your first project
+cd C:\src\my-project
+herd register
+
+# Create a task
+herd new "Fix the login bug"
+
+# Launch the task picker (default command)
 herd
 ```
 
+## CLI Commands
+
+```
+herd                                    # Interactive task picker (fzf-style)
+herd new "description" [-p project]     # Create a new task
+herd tasks                              # Interactive task manager
+herd config                             # View/manage project configuration
+herd open <task-id>                     # Open task in Windows Terminal split
+herd attach <task-id>                   # Raw PTY relay to agent
+herd list [--project X] [--active]      # List all tasks
+herd search <query>                     # Search tasks
+herd status                             # Daemon status summary
+herd stop <task-id>                     # Stop a task's agent
+herd delete <task-id>                   # Delete a task
+herd doctor                             # Diagnostic checks
+herd init [--force]                     # Initialize configuration
+herd register [name] [path]             # Register a project
+herd daemon stop|restart|status         # Manage daemon
+```
+
+### Task Picker (`herd`)
+
+The default command opens an fzf-style interactive picker:
+
+- **Type** to fuzzy-filter by task name, project, or branch
+- **↑/↓** to navigate
+- **Enter** to open (auto-starts agent if needed, opens WT split pane)
+- **Ctrl+N** to create a new task
+- **Esc** to quit
+
+Auto-filters to the current project when run inside a known project directory.
+
+### Task Manager (`herd tasks`)
+
+Interactive task management:
+
+- **[o]pen** — open task (ensures agent running + WT split)
+- **[p]ause** — stop the agent
+- **[d]elete** — remove the task
+- **[m]ark done** — complete the task
+- **Type** to filter, **↑/↓** to navigate
+
+### Project Config (`herd config`)
+
+Interactive project configuration viewer:
+
+- View registered projects with their settings
+- **[e]dit** — open config file in editor
+- **[r]emove** — unregister a project
+- **[o]pen** — open config file
+
 ## Architecture
 
-4-crate Cargo workspace (`herd-core` has no runtime dependencies):
+4-crate Cargo workspace:
 
 | Crate | Role |
 |-------|------|
 | `herd-proto` | Protobuf/gRPC definitions (tonic + prost) |
-| `herd-core` | Shared types: config schemas, error hierarchy, data models (Task, Project, Worktree), git detection, Copilot session loading |
-| `herd-daemon` | Background daemon: process management, PTY ownership, SQLite persistence, gRPC server, git/worktree lifecycle, merge detection, auto-cleanup |
-| `herd-tui` | TUI binary (`herd`): ratatui dashboard, gRPC client, `herd attach` raw PTY relay, Windows Terminal integration |
+| `herd-core` | Shared types: config schemas, error hierarchy, data models, git detection |
+| `herd-daemon` | Background daemon: process management, PTY ownership, SQLite persistence, gRPC server, worktree lifecycle |
+| `herd-tui` | CLI binary (`herd`): task picker, task manager, config viewer, PTY relay, Windows Terminal integration |
 
-**Communication:** TUI ↔ Daemon is strictly via gRPC (tonic). `herd-tui` never imports `herd-daemon`.
+**Communication:** CLI ↔ Daemon is strictly via gRPC (tonic). `herd-tui` never imports `herd-daemon`.
 
-### PTY Relay (Hybrid B+ Approach)
+### PTY Architecture
 
-- Daemon owns agent PTYs via ConPTY (Windows) / openpty (Unix planned)
-- TUI is a pure management dashboard — no nested terminal emulation
-- `herd attach <id>` is a ~150-line raw PTY relay: stdin→daemon→PTY, PTY→daemon→stdout
+- Daemon owns agent PTYs via ConPTY (Windows)
+- `herd attach <id>` is a raw PTY relay: stdin→daemon→PTY, PTY→daemon→stdout
+- Agent output is buffered in scrollback ring buffer — reconnect gets recent history
 - Foregrounding opens a native Windows Terminal split pane via `wt.exe`
-
-## Usage
-
-### Daemon
-
-```
-herd-daemon start [--port 50051] [--config path] [--foreground]
-herd-daemon stop
-herd-daemon status
-```
-
-### Client / TUI
-
-```
-herd                                # Launch TUI dashboard
-herd attach <task-id>               # Raw PTY relay to agent
-herd open <task-id>                 # Open in Windows Terminal split pane
-herd list [--project X] [--active]  # List tasks
-```
-
-## TUI Views
-
-| View | Description |
-|------|-------------|
-| **Dashboard** | Tasks grouped by project, status indicators, detail pane (default view) |
-| **Project Browser** | Tree view: projects → git roots → worktrees |
-| **Task Search** | fzf-style search overlay with filter tabs (All / Mine / Discovered) |
-| **Task Wizard** | Multi-step creation: select project → pick/create branch → initial prompt |
-| **Session Adopt** | Adopt discovered Copilot sessions into managed tasks |
-| **Agent Attach** | Scrollback preview with `[o]` to open in native terminal |
-| **Log Viewer** | Action log viewer (`[l]` to open) |
-| **Welcome** | First-run project registration (register local dir or clone URL) |
-| **Help** | Keybinding reference (`[?]` to open) |
-
-## Keybindings (Summary)
-
-| Key | Context | Action |
-|-----|---------|--------|
-| `1` | Global | Switch to Dashboard |
-| `2` | Global | Switch to Project Browser |
-| `←`/`→` | Global | Switch between Dashboard and Projects |
-| `/` | Global | Open Task Search |
-| `?` | Global | Open Help |
-| `l` | Global | Open Log Viewer |
-| `t` | Dashboard / Projects | New task wizard |
-| `Esc` | Global | Close overlay / go back |
-| `q` / `Ctrl+C` | Global | Quit TUI (agents keep running!) |
-| `j`/`k` or `↑`/`↓` | Dashboard | Navigate tasks |
-| `Tab` | Dashboard | Toggle focus between list and details |
-| `Enter` | Dashboard | Attach to task or adopt unmanaged session |
-| `p` | Dashboard | Pause / resume task |
-| `d` | Dashboard | Mark task done |
-| `x` / `Delete` | Dashboard | Delete task |
-| `F5` | Dashboard | Refresh |
-
-See [`docs/usage.md`](docs/usage.md) for full keybinding reference.
 
 ## Worktree Lifecycle
 
@@ -121,7 +126,7 @@ The daemon periodically checks if Done worktrees' branches are merged into main.
 
 ## Configuration
 
-Global config at `~/.config/herd/config.toml`, optional per-project `.herd.toml` in repo root.
+Global config at `~/.config/herd/config.toml`. Run `herd init` to create a starter config.
 
 ```toml
 [defaults]
@@ -148,16 +153,7 @@ cleanup_commands = ["make clean"]
 auto_cleanup = true
 ```
 
-Agent types with resume support:
-
-```toml
-[defaults.agent_types.copilot]
-name = "copilot"
-command = ["copilot"]
-resume_args = ["--resume"]
-```
-
-See [`config.example.toml`](config.example.toml) for a full annotated example.
+See [`config.example.toml`](config.example.toml) for a full annotated example, and [`docs/configuration.md`](docs/configuration.md) for details.
 
 ## Tech Stack
 
@@ -165,7 +161,7 @@ See [`config.example.toml`](config.example.toml) for a full annotated example.
 |-----------|-------|---------|
 | Async runtime | tokio | All I/O |
 | gRPC | tonic + prost | Client-daemon communication |
-| TUI | ratatui + crossterm | Dashboard |
+| Terminal UI | crossterm | Interactive pickers and views |
 | Database | rusqlite (WAL + FTS5) | Persistent state |
 | Config | toml + serde | TOML configuration |
 | CLI | clap (derive) | Argument parsing |
@@ -174,18 +170,24 @@ See [`config.example.toml`](config.example.toml) for a full annotated example.
 ## Building
 
 ```powershell
-# Requires protoc on PATH
+# Requires protoc on PATH (or set $env:PROTOC)
 cargo build
 cargo test
 ```
 
+## Development
+
+```powershell
+# Install dev build to local PATH
+.\scripts\install.ps1
+
+# Run with debug logging
+$env:RUST_LOG="herd=debug"; herd
+```
+
 ## Status
 
-Early development. Core modules implemented and tested (110+ tests). Integration wiring in progress.
-
-## Contributing
-
-Contributions welcome. This project is in early development — open an issue before starting major work.
+Early development. Core modules implemented and tested (190+ tests across workspace).
 
 ## License
 

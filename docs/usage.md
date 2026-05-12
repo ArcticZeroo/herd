@@ -10,208 +10,76 @@ project. For internals, see [architecture.md](architecture.md).
 
 ### `herd-daemon` — background service
 
-```bash
+```powershell
 herd-daemon start [--port 50051] [--config path] [--foreground]
-herd-daemon stop
-herd-daemon status
 ```
 
 The daemon owns all agent processes and PTYs, persists state to SQLite, and
 keeps agents running even when every terminal window is closed.
 
-### `herd` — TUI client and CLI
+The daemon is auto-started by `herd` when needed — you rarely need to manage
+it directly. Use `herd daemon stop|restart|status` for daemon management.
 
-```bash
-herd                                    # Launch TUI dashboard
+### `herd` — CLI client
+
+```powershell
+herd                                    # Interactive task picker
+herd new "Fix login bug" [-p project]   # Create a new task
+herd tasks                              # Interactive task manager
+herd config                             # View/manage project config
+herd open <task-id>                     # Open in Windows Terminal split
 herd attach <task-id>                   # Raw PTY relay to agent
-herd open <task-id> [--worktree path]   # Open in Windows Terminal split pane
 herd list [--project X] [--active]      # List all tasks
+herd search <query>                     # Search tasks
 ```
 
 ---
 
-## TUI Views and Navigation
-
-### Dashboard (default view)
-
-The dashboard shows all tasks grouped by project.
-
-| Area         | Content                                                  |
-|--------------|----------------------------------------------------------|
-| Left panel   | Task list with status indicators                         |
-| Right panel  | Task detail — branch, worktree path, agent status, times |
-
-**Status indicators:**
-
-| Icon | Meaning |
-|------|---------|
-| 🟢   | Active  |
-| 🟡   | Paused  |
-| ⚪   | Pending |
-| 🔴   | Failed  |
-| ✅   | Done    |
-
-**Keybindings:**
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `j`/`k` or `↑`/`↓` | Navigate tasks                    |
-| `Tab`            | Toggle focus between list and details |
-| `Enter`          | Attach to task / adopt unmanaged session |
-| `t`              | New task (opens wizard)               |
-| `p`              | Pause / resume task                   |
-| `d`              | Mark task done                        |
-| `x` / `Delete`   | Delete task                          |
-| `F5`             | Refresh dashboard                     |
-
-**Global keys (available in all views):**
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `1`              | Switch to Dashboard                   |
-| `2`              | Switch to Project Browser             |
-| `←` / `→`       | Switch between Dashboard and Projects |
-| `/`              | Open Task Search                      |
-| `?`              | Open Help                             |
-| `l`              | Open Log Viewer                       |
-| `Esc`            | Close overlay / go back               |
-| `q` / `Ctrl+C`  | Quit TUI (agents keep running!)       |
-
-### Task Search (overlay)
-
-Press `/` to open an fzf-style search across all tasks — name,
-description, and branch. Powered by SQLite FTS5, it covers both active and
-archived tasks. Use filter tabs to narrow results.
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| *type*           | Filter by query text                  |
-| `Backspace`      | Edit query                            |
-| `Tab`            | Cycle filter tabs: All → Mine → Discovered |
-| `↑` / `↓`       | Navigate results                      |
-| `Enter`          | Attach to selected task or adopt session |
-| `Esc`            | Close search                          |
-
-**Filter tabs:**
-- **All** — all managed tasks
-- **Mine** — tasks you created
-- **Discovered** — unmanaged Copilot sessions found on disk
-
-### Task Wizard (multi-step)
-
-Press `t` to create a new task. The wizard walks through three steps:
-
-1. **Select project** — choose from your configured projects
-   (`j`/`k` or `↑`/`↓` to navigate, `Enter` to select).
-2. **Pick or create a branch** — type to filter existing branches or create a new one
-   (`j`/`k` or `↑`/`↓` to navigate, type to filter, `Enter` to select).
-3. **Optional initial prompt** — if provided, the agent starts working
-   immediately after creation. Press `Enter` to confirm.
-
-`Esc` cancels the wizard. `Shift+Tab` goes back to the previous step.
-
-### Project Browser
-
-Press `2` (or `→` from Dashboard) for a tree view of Projects → Git Roots →
-Worktrees. Use it to see which git roots have available capacity and to navigate
-to specific worktrees.
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `j`/`k` or `↑`/`↓` | Navigate tree                     |
-| `Enter`          | Expand / collapse project; lazy-detect worktrees |
-| `t`              | New task wizard                       |
-| `n`              | Register new project                  |
-| `a`              | Add git root to project               |
-| `F5`             | Refresh                               |
-
-### Agent Attach
-
-Select a task and press `Enter` to see a stripped-ANSI preview of recent agent
-output (from the scrollback buffer).
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `o`              | Open in native Windows Terminal       |
-| `f`              | Toggle follow mode                    |
-| `j` / `↓`       | Scroll down                           |
-| `k` / `↑`       | Scroll up                             |
-| `g`              | Jump to top                           |
-| `Shift+G`        | Jump to bottom                        |
-
-### Log Viewer
-
-Press `l` to view action logs.
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `j` / `↓`       | Scroll down                           |
-| `k` / `↑`       | Scroll up                             |
-| `PageDown` / `PageUp` | Page scroll                      |
-| `g`              | Jump to top                           |
-| `Shift+G`        | Jump to bottom                        |
-
-### Session Adopt
-
-When selecting a discovered (unmanaged) Copilot session from the Dashboard or
-Search, the Session Adopt overlay opens.
-
-| Key              | Action                                |
-|------------------|---------------------------------------|
-| `j`/`k` or `↑`/`↓` | Navigate sessions                 |
-| *type*           | Filter sessions                       |
-| `Enter`          | Adopt selected session                |
-| `Esc`            | Close                                 |
-
----
-
-## Workflows
+## Core Workflows
 
 ### Starting a new coding task
 
 ```
-1. herd                          # launch TUI
-2. t                             # new task
-3. Select your project
-4. Pick or create a branch
-5. Type an initial prompt         # e.g. "Implement the login page"
+1. herd new "Implement the login page"   # creates task in auto-detected project
+2. herd                                   # opens picker, select the new task
+   → Windows Terminal opens with shell + agent
 ```
 
-Herd creates a worktree and starts the agent. You can watch it work, or close
-the TUI and check back later.
+Or from the picker directly:
+```
+1. herd                                   # opens picker
+2. Ctrl+N                                 # prompted to create new task
+```
 
 ### Resuming work after a break
 
 ```
-1. herd                          # launch TUI
-2. / to search, or scroll to your task
-3. o to open in Windows Terminal
+1. herd                                   # opens task picker
+2. Type to filter, arrow to select
+3. Enter                                  # agent auto-resumes, WT split opens
 ```
 
-You get a split pane with a shell and the agent. If the agent was idle, it's
-right where you left it. If your machine restarted, the agent resumes its
-Copilot session automatically.
+If your machine restarted, the daemon starts automatically and the agent
+resumes its Copilot session.
 
 ### Running multiple tasks simultaneously
 
 Create multiple tasks across different projects. Each task gets its own
-worktree and agent process and runs independently in the background — no need
-to keep tabs open. Switch between them from the TUI dashboard.
+worktree and agent process, running independently in the daemon. No terminal
+tabs needed — agents run in the background. Switch between them from the picker.
 
 ### Checking on background agents
 
-From any terminal:
-
-```bash
-herd list --active
+```powershell
+herd list --active                      # quick summary
+herd tasks                              # interactive view with status
 ```
-
-Or open the TUI dashboard for the full view. Agent output is buffered in a
-scrollback ring buffer so you never miss anything.
 
 ### Cleaning up finished work
 
-Mark a task as Done from the TUI (press `d`).
+From `herd tasks`:
+- **[m]** to mark a task as done
+- **[d]** to delete a task
 
 **If `auto_cleanup = true`** and the branch is merged, herd automatically:
 
@@ -219,43 +87,102 @@ Mark a task as Done from the TUI (press `d`).
 2. Removes the worktree.
 3. Deletes the local branch.
 
-**If `auto_cleanup = false`**, herd notifies you and you can clean up manually.
+---
 
-### Code review workflow
+## Interactive Views
 
-```
-1. t                             # new task
-2. Select project
-3. Pick the existing branch       # e.g. feature/new-api
-```
+### Task Picker (`herd`)
 
-Herd fetches the branch if needed, creates a worktree, and starts the agent.
-You can then ask the agent to review the code.
+The default command. Shows all tasks in an fzf-style filterable list.
 
-### Windows Terminal integration
+| Key           | Action                         |
+|---------------|--------------------------------|
+| *type*        | Fuzzy filter                   |
+| `↑` / `↓`    | Navigate                       |
+| `Enter`       | Open selected task             |
+| `Ctrl+N`      | Create new task                |
+| `Ctrl+U`      | Clear filter                   |
+| `Backspace`   | Delete filter char             |
+| `Esc`         | Quit                           |
 
-```bash
+**Auto-detection:** When run inside a known project directory, the filter
+is pre-populated with the project name.
+
+**Opening a task:**
+- Ensures the agent is running (starts it if paused/stopped)
+- Opens Windows Terminal with split panes:
+  - **Left:** PowerShell in the worktree directory
+  - **Right:** `herd attach` — raw relay to the agent
+
+### Task Manager (`herd tasks`)
+
+Interactive task management with keyboard shortcuts.
+
+| Key           | Action                         |
+|---------------|--------------------------------|
+| *type*        | Filter tasks                   |
+| `↑` / `↓`    | Navigate                       |
+| `o` / `Enter` | Open task (same as picker)    |
+| `p`           | Pause task (stops agent)       |
+| `m`           | Mark task as done              |
+| `d`           | Delete task                    |
+| `Ctrl+U`      | Clear filter                   |
+| `Esc`         | Quit                           |
+
+**Note:** Shortcuts `o`, `p`, `m`, `d` only work when the filter is empty
+(to avoid conflicts with typing).
+
+### Config Viewer (`herd config`)
+
+View and manage registered projects.
+
+| Key           | Action                         |
+|---------------|--------------------------------|
+| `↑` / `↓`    | Navigate projects              |
+| `e` / `Enter` | Open config file in editor    |
+| `r`           | Remove project                 |
+| `o`           | Open config file path          |
+| `Esc`         | Quit                           |
+
+---
+
+## Status Indicators
+
+| Icon | Meaning               |
+|------|-----------------------|
+| `●`  | Agent running         |
+| `○`  | Task active (no agent)|
+| `⏸`  | Paused                |
+| `✓`  | Done                  |
+| `✗`  | Failed / Cancelled    |
+| `·`  | Pending               |
+
+---
+
+## Windows Terminal Integration
+
+```powershell
 herd open <task-id>
 ```
 
 This opens Windows Terminal with:
 
-- **Left pane:** PowerShell in the worktree directory.
-- **Right pane:** `herd attach <task-id>` — raw relay to the agent.
+- **Left pane:** PowerShell in the worktree directory
+- **Right pane:** `herd attach <task-id>` — raw relay to the agent
+- **Tab title:** includes task name, branch, and project
 
-You get native terminal rendering of the agent's TUI — no emulation needed.
+You get native terminal rendering of the agent's UI — no emulation needed.
 
 ---
 
 ## Tips
 
-- **Closing the TUI doesn't stop agents.** They run in the daemon process.
+- **Closing terminals doesn't stop agents.** They run in the daemon process.
 - **You can close ALL terminal windows.** Agents keep working.
-- **Use initial prompts for fire-and-forget tasks.** Create a task with a
-  prompt, close the TUI, check back later.
-- **Search works across archived tasks too.** Find old work easily with `/`.
-- **Each task is fully isolated.** Separate worktree, separate agent, separate
-  branch.
+- **`herd new` is smart.** Auto-detects project from current directory.
+- **Agents auto-start when you open a task.** No need to manually resume.
+- **Use `herd tasks` for cleanup.** Mark done, delete, or pause agents.
+- **Each task is fully isolated.** Separate worktree, separate agent, separate branch.
 
 ---
 
@@ -263,9 +190,12 @@ You get native terminal rendering of the agent's TUI — no emulation needed.
 
 | Problem                | Fix                                                                 |
 |------------------------|---------------------------------------------------------------------|
-| Daemon not running     | `herd-daemon start --foreground` to see startup logs                |
-| Can't connect          | Check the port (default 50051); ensure the daemon is running        |
+| Daemon not running     | It auto-starts. Try `herd daemon restart` or check `herd doctor`    |
+| Can't connect          | Check the port (default 50051); try `herd daemon status`            |
 | Agent not starting     | Verify `agent_command` in config points to a valid binary           |
 | Worktree creation fails| Check git repo permissions and disk space                           |
+| Version mismatch       | Run `herd daemon restart` to update the daemon                      |
+
+Run `herd doctor` for a comprehensive diagnostic check.
 
 For deeper technical details, see [architecture.md](architecture.md).
