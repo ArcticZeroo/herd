@@ -43,7 +43,7 @@ pub fn build_wt_args(
         worktree_path.to_string(),
         ";".to_string(),
         "split-pane".to_string(),
-        "-H".to_string(),
+        "-V".to_string(),
         "-d".to_string(),
         worktree_path.to_string(),
         "--title".to_string(),
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(args[3], r"C:\projects\myrepo");
         assert_eq!(args[4], ";");
         assert_eq!(args[5], "split-pane");
-        assert_eq!(args[6], "-H");
+        assert_eq!(args[6], "-V");
         assert_eq!(args[7], "-d");
         assert_eq!(args[8], r"C:\projects\myrepo");
         assert_eq!(args[9], "--title");
