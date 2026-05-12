@@ -1,11 +1,4 @@
-pub mod attach;
-pub mod client;
-pub mod commands;
-pub mod doctor;
-pub mod init;
-pub mod list;
-pub mod register;
-pub mod terminal;
+use herd_tui::{attach, commands, doctor, init, list, register, terminal};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -58,9 +51,12 @@ enum Commands {
     Status,
     /// Create a new task
     New {
-        /// Project name / task title
-        project_name: String,
-        /// Git branch (defaults to "main")
+        /// Task description
+        description: String,
+        /// Project name (auto-detected from cwd if omitted)
+        #[arg(short = 'p', long)]
+        project: Option<String>,
+        /// Git branch name
         #[arg(short, long)]
         branch: Option<String>,
         /// Initial prompt for the agent
@@ -156,13 +152,15 @@ async fn main() -> Result<()> {
             commands::run_status(&cli.endpoint).await?;
         }
         Some(Commands::New {
-            project_name,
+            description,
+            project,
             branch,
             prompt,
         }) => {
-            commands::run_new(
+            herd_tui::commands::run_new_v2(
                 &cli.endpoint,
-                &project_name,
+                &description,
+                project.as_deref(),
                 branch.as_deref(),
                 prompt.as_deref(),
             )
@@ -326,14 +324,16 @@ mod tests {
 
     #[test]
     fn test_cli_parsing_new_minimal() {
-        let cli = Cli::parse_from(["herd", "new", "my-project"]);
+        let cli = Cli::parse_from(["herd", "new", "fix login bug"]);
         match cli.command {
             Some(super::Commands::New {
-                project_name,
+                description,
+                project,
                 branch,
                 prompt,
             }) => {
-                assert_eq!(project_name, "my-project");
+                assert_eq!(description, "fix login bug");
+                assert!(project.is_none());
                 assert!(branch.is_none());
                 assert!(prompt.is_none());
             }
@@ -346,6 +346,8 @@ mod tests {
         let cli = Cli::parse_from([
             "herd",
             "new",
+            "fix login bug",
+            "--project",
             "my-project",
             "--branch",
             "feature/foo",
@@ -354,11 +356,13 @@ mod tests {
         ]);
         match cli.command {
             Some(super::Commands::New {
-                project_name,
+                description,
+                project,
                 branch,
                 prompt,
             }) => {
-                assert_eq!(project_name, "my-project");
+                assert_eq!(description, "fix login bug");
+                assert_eq!(project.as_deref(), Some("my-project"));
                 assert_eq!(branch.as_deref(), Some("feature/foo"));
                 assert_eq!(prompt.as_deref(), Some("Fix the login bug"));
             }

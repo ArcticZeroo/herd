@@ -222,3 +222,94 @@ pub async fn run_search(endpoint: &str, query: &str) -> Result<()> {
     println!("\n{} result(s)", tasks.len());
     Ok(())
 }
+
+/// `herd new` v2 — create a task with auto-detect project from cwd.
+pub async fn run_new_v2(
+    endpoint: &str,
+    description: &str,
+    project_name: Option<&str>,
+    branch: Option<&str>,
+    prompt: Option<&str>,
+) -> Result<()> {
+    use crate::client::{DaemonClient, DaemonConfig};
+    use crate::daemon_lifecycle;
+
+    // Ensure daemon is running
+    daemon_lifecycle::ensure_daemon(endpoint).await?;
+
+    let config = DaemonConfig { endpoint: endpoint.to_string() };
+    let client = DaemonClient::connect(config).await?;
+
+    let projects = client.list_projects().await?;
+
+    if projects.is_empty() {
+        anyhow::bail!("No projects registered. Use `herd register` first.");
+    }
+
+    // Resolve project
+    let project = if let Some(name) = project_name {
+        projects.iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .with_context(|| format!("No project named '{}'. Available: {}", name,
+                projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")))?
+    } else {
+        // Try auto-detect from cwd
+        let cwd = std::env::current_dir()
+            .context("could not determine working directory")?;
+        let cwd_str = cwd.to_string_lossy().to_lowercase();
+
+        let matches: Vec<_> = projects.iter()
+            .filter(|p| cwd_str.contains(&p.name.to_lowercase()))
+            .collect();
+
+        match matches.len() {
+            0 => {
+                if projects.len() == 1 {
+                    &projects[0]
+                } else {
+                    // Show available projects and bail
+                    eprintln!("Could not auto-detect project from cwd.");
+                    eprintln!("Available projects:");
+                    for p in &projects {
+                        eprintln!("  - {}", p.name);
+                    }
+                    anyhow::bail!("Specify project with --project <name>");
+                }
+            }
+            1 => matches[0],
+            _ => {
+                // Multiple matches — pick the most specific (longest name match)
+                matches.iter()
+                    .max_by_key(|p| p.name.len())
+                    .unwrap()
+            }
+        }
+    };
+
+    // Create task
+    let mut task_client = TaskServiceClient::connect(endpoint.to_string())
+        .await
+        .context("failed to connect to daemon")?;
+
+    let branch = branch.unwrap_or(&project.main_branch).to_string();
+
+    let task = task_client
+        .create_task(Request::new(CreateTaskRequest {
+            project_id: project.id.to_string(),
+            title: description.to_string(),
+            description: prompt.unwrap_or_default().to_string(),
+            branch,
+            agent_config: None,
+            worktree_path: String::new(),
+            agent_session_id: String::new(),
+        }))
+        .await
+        .context("CreateTask RPC failed")?
+        .into_inner();
+
+    eprintln!("Created task '{}' in project '{}'", description, project.name);
+    eprintln!("Task ID: {}", task.id);
+    eprintln!("Use `herd` to open it, or `herd open {}` directly.", task.id);
+
+    Ok(())
+}
