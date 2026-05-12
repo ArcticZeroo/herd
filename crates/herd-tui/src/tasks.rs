@@ -18,7 +18,7 @@ use herd_core::model::{AgentStatus, TaskId, TaskStatus};
 use crate::client::{DaemonClient, DaemonConfig};
 use crate::daemon_lifecycle::{self, DaemonStatus};
 
-struct TaskItem {
+pub(crate) struct TaskItem {
     id: TaskId,
     name: String,
     project_name: String,
@@ -110,8 +110,9 @@ pub async fn run_tasks(endpoint: &str) -> Result<()> {
             }
 
             let worktree_path = task.worktree_path.as_deref().unwrap_or(".");
-            let title = format!("{} — {}",
+            let title = format!("{} [{}] — {}",
                 task.name,
+                task.branch,
                 project.map(|p| p.name.as_str()).unwrap_or("?"),
             );
             let herd_exe = crate::terminal::herd_exe_path()?;
@@ -251,7 +252,8 @@ fn draw_tasks(
     selected: usize,
 ) -> Result<()> {
     let (cols, rows) = terminal::size()?;
-    let max_items = (rows as usize).saturating_sub(5);
+    // Layout: header, top-divider, items, bottom-divider, input/filter, footer
+    let max_items = (rows as usize).saturating_sub(6);
 
     queue!(stdout, cursor::MoveTo(0, 0), Clear(ClearType::All))?;
 
@@ -308,13 +310,7 @@ fn draw_tasks(
             project_width = project_width,
         );
         let padded = format!("{:<width$}", line, width = cols as usize);
-        queue!(stdout, style::Print(padded))?;
-
-        if is_selected {
-            queue!(stdout, ResetColor)?;
-        } else {
-            queue!(stdout, ResetColor)?;
-        }
+        queue!(stdout, style::Print(padded), ResetColor)?;
         queue!(stdout, style::Print("\r\n"))?;
     }
 
@@ -322,11 +318,12 @@ fn draw_tasks(
         queue!(stdout, style::Print("\r\n"))?;
     }
 
-    // Input / filter line
+    // Input / filter line (absolute positioning)
     queue!(stdout,
+        cursor::MoveTo(0, rows - 3),
         SetForegroundColor(Color::DarkGrey),
         style::Print(&divider),
-        style::Print("\r\n"),
+        cursor::MoveTo(0, rows - 2),
         ResetColor,
     )?;
 
@@ -355,8 +352,7 @@ fn draw_tasks(
 
     if !query.is_empty() {
         let cursor_col = 2 + query.len() as u16;
-        let input_row = 2 + max_items as u16 + 1;
-        queue!(stdout, cursor::MoveTo(cursor_col, input_row), cursor::Show)?;
+        queue!(stdout, cursor::MoveTo(cursor_col, rows - 2), cursor::Show)?;
     }
 
     stdout.flush()?;
@@ -370,5 +366,156 @@ fn truncate_str(s: &str, max_len: usize) -> String {
         format!("{}…", &s[..max_len - 1])
     } else {
         s[..max_len].to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::style::Color;
+
+    fn make_task_item(status: TaskStatus, agent_status: AgentStatus) -> TaskItem {
+        TaskItem {
+            id: uuid::Uuid::new_v4(),
+            name: "Fix login bug".to_string(),
+            project_name: "myproject".to_string(),
+            branch: "fix-login".to_string(),
+            status,
+            agent_status,
+        }
+    }
+
+    #[test]
+    fn test_task_item_matches_empty_query() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(item.matches(""));
+    }
+
+    #[test]
+    fn test_task_item_matches_by_name() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(item.matches("login"));
+        assert!(item.matches("Fix"));
+    }
+
+    #[test]
+    fn test_task_item_matches_by_project() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(item.matches("myproject"));
+    }
+
+    #[test]
+    fn test_task_item_matches_by_branch() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(item.matches("fix-log"));
+    }
+
+    #[test]
+    fn test_task_item_matches_case_insensitive() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(item.matches("FIX LOGIN"));
+        assert!(item.matches("MYPROJECT"));
+        assert!(item.matches("FIX-LOGIN"));
+    }
+
+    #[test]
+    fn test_task_item_no_match() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        assert!(!item.matches("foobar"));
+        assert!(!item.matches("nonexistent"));
+    }
+
+    #[test]
+    fn test_status_display_running() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::Running);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "● running");
+        assert_eq!(color, Color::Green);
+    }
+
+    #[test]
+    fn test_status_display_active_not_running() {
+        let item = make_task_item(TaskStatus::Active, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "○ active");
+        assert_eq!(color, Color::Yellow);
+    }
+
+    #[test]
+    fn test_status_display_paused() {
+        let item = make_task_item(TaskStatus::Paused, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "⏸ paused");
+        assert_eq!(color, Color::DarkGrey);
+    }
+
+    #[test]
+    fn test_status_display_done() {
+        let item = make_task_item(TaskStatus::Done, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "✓ done");
+        assert_eq!(color, Color::Cyan);
+    }
+
+    #[test]
+    fn test_status_display_failed() {
+        let item = make_task_item(TaskStatus::Failed, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "✗ failed");
+        assert_eq!(color, Color::Red);
+    }
+
+    #[test]
+    fn test_status_display_pending() {
+        let item = make_task_item(TaskStatus::Pending, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "· pending");
+        assert_eq!(color, Color::DarkGrey);
+    }
+
+    #[test]
+    fn test_status_display_provisioning() {
+        let item = make_task_item(TaskStatus::Provisioning, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "⟳ provisioning");
+        assert_eq!(color, Color::Yellow);
+    }
+
+    #[test]
+    fn test_status_display_cancelled() {
+        let item = make_task_item(TaskStatus::Cancelled, AgentStatus::NotStarted);
+        let (text, color) = item.status_display();
+        assert_eq!(text, "✗ cancelled");
+        assert_eq!(color, Color::DarkGrey);
+    }
+
+    #[test]
+    fn test_status_display_running_overrides_status() {
+        // Running agent should show "running" regardless of task status
+        for status in [TaskStatus::Paused, TaskStatus::Failed, TaskStatus::Pending] {
+            let item = make_task_item(status, AgentStatus::Running);
+            let (text, color) = item.status_display();
+            assert_eq!(text, "● running");
+            assert_eq!(color, Color::Green);
+        }
+    }
+
+    #[test]
+    fn test_truncate_str_no_truncation() {
+        assert_eq!(truncate_str("hello", 10), "hello");
+        assert_eq!(truncate_str("abc", 3), "abc");
+    }
+
+    #[test]
+    fn test_truncate_str_with_ellipsis() {
+        assert_eq!(truncate_str("hello world", 5), "hell…");
+        assert_eq!(truncate_str("longname", 4), "lon…");
+    }
+
+    #[test]
+    fn test_truncate_str_short_max() {
+        // max_len <= 3 uses simple truncation without ellipsis
+        assert_eq!(truncate_str("hello", 2), "he");
+        assert_eq!(truncate_str("hello", 3), "hel");
     }
 }

@@ -22,7 +22,7 @@ use crate::daemon_lifecycle::{self, DaemonStatus};
 use crate::terminal as wt;
 
 /// A picker item combining task + project info for display.
-struct PickerItem {
+pub(crate) struct PickerItem {
     task_id: TaskId,
     task_name: String,
     project_name: String,
@@ -111,8 +111,9 @@ pub async fn run_picker(endpoint: &str) -> Result<()> {
 
             // Open in Windows Terminal
             let worktree_path = task.worktree_path.as_deref().unwrap_or(".");
-            let title = format!("{} — {}",
+            let title = format!("{} [{}] — {}",
                 task.name,
+                task.branch,
                 project.map(|p| p.name.as_str()).unwrap_or("unknown"),
             );
             let herd_exe = wt::herd_exe_path()?;
@@ -157,7 +158,7 @@ async fn ensure_agent_running(client: &DaemonClient, task: &Task) -> Result<()> 
     Ok(())
 }
 
-fn build_picker_items(tasks: &[Task], projects: &[Project]) -> Vec<PickerItem> {
+pub(crate) fn build_picker_items(tasks: &[Task], projects: &[Project]) -> Vec<PickerItem> {
     tasks.iter().map(|t| {
         let project_name = projects.iter()
             .find(|p| p.id == t.project_id)
@@ -275,7 +276,8 @@ fn draw_picker(
     selected: usize,
 ) -> Result<()> {
     let (cols, rows) = terminal::size()?;
-    let max_items = (rows as usize).saturating_sub(4); // header + input + footer + padding
+    // Layout: header, top-divider, items, bottom-divider, input, footer
+    let max_items = (rows as usize).saturating_sub(6);
 
     queue!(stdout, cursor::MoveTo(0, 0), Clear(ClearType::All))?;
 
@@ -352,11 +354,12 @@ fn draw_picker(
         queue!(stdout, style::Print("\r\n"))?;
     }
 
-    // Input line
+    // Input line (row = rows - 3 for divider, rows - 2 for input)
     queue!(stdout,
+        cursor::MoveTo(0, rows - 3),
         SetForegroundColor(Color::DarkGrey),
         style::Print(&divider),
-        style::Print("\r\n"),
+        cursor::MoveTo(0, rows - 2),
         ResetColor,
         SetForegroundColor(Color::Green),
         style::Print("❯ "),
@@ -364,7 +367,7 @@ fn draw_picker(
         style::Print(query),
     )?;
 
-    // Footer
+    // Footer (last row)
     queue!(stdout,
         cursor::MoveTo(0, rows - 1),
         SetForegroundColor(Color::DarkGrey),
@@ -372,9 +375,9 @@ fn draw_picker(
         ResetColor,
     )?;
 
-    // Position cursor at end of query
+    // Position cursor at end of query on the input line (one above footer)
     let cursor_col = 2 + query.len() as u16;
-    let input_row = 2 + max_items as u16 + 1; // header + divider + items + divider
+    let input_row = rows - 2;
     queue!(stdout, cursor::MoveTo(cursor_col, input_row), cursor::Show)?;
 
     stdout.flush()?;
@@ -417,5 +420,124 @@ mod tests {
         assert!(item.matches("myproject"));
         assert!(item.matches("fix-log"));
         assert!(!item.matches("foobar"));
+    }
+
+    #[test]
+    fn test_picker_item_matches_case_insensitive() {
+        let item = PickerItem {
+            task_id: uuid::Uuid::new_v4(),
+            task_name: "Fix Login Bug".to_string(),
+            project_name: "MyProject".to_string(),
+            branch: "fix-LOGIN".to_string(),
+            status: TaskStatus::Active,
+            agent_running: false,
+        };
+        assert!(item.matches("fix login"));
+        assert!(item.matches("MYPROJECT"));
+        assert!(item.matches("FIX-login"));
+    }
+
+    #[test]
+    fn test_picker_item_matches_special_chars() {
+        let item = PickerItem {
+            task_id: uuid::Uuid::new_v4(),
+            task_name: "fix/issue#42".to_string(),
+            project_name: "my-project_v2".to_string(),
+            branch: "feature/auth-oauth2.0".to_string(),
+            status: TaskStatus::Pending,
+            agent_running: false,
+        };
+        assert!(item.matches("#42"));
+        assert!(item.matches("my-project_v2"));
+        assert!(item.matches("oauth2.0"));
+        assert!(!item.matches("oauth3"));
+    }
+
+    #[test]
+    fn test_build_picker_items_maps_correctly() {
+        use herd_core::model::{Project, AgentStatus};
+
+        let project = Project::new("testproject");
+        let project_id = project.id;
+
+        let mut task = Task::new("My Task", project_id, "feat-branch");
+        task.status = TaskStatus::Active;
+        task.agent_status = AgentStatus::Running;
+
+        let items = build_picker_items(&[task.clone()], &[project]);
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].task_name, "My Task");
+        assert_eq!(items[0].project_name, "testproject");
+        assert_eq!(items[0].branch, "feat-branch");
+        assert!(items[0].agent_running);
+        assert_eq!(items[0].task_id, task.id);
+    }
+
+    #[test]
+    fn test_build_picker_items_unknown_project() {
+        let task = Task::new("Orphan Task", uuid::Uuid::new_v4(), "main");
+        let items = build_picker_items(&[task], &[]);
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].project_name, "?");
+    }
+
+    #[test]
+    fn test_build_picker_items_multiple_tasks() {
+        use herd_core::model::Project;
+
+        let p1 = Project::new("alpha");
+        let p2 = Project::new("beta");
+
+        let t1 = Task::new("Task A", p1.id, "branch-a");
+        let t2 = Task::new("Task B", p2.id, "branch-b");
+        let t3 = Task::new("Task C", p1.id, "branch-c");
+
+        let items = build_picker_items(&[t1, t2, t3], &[p1, p2]);
+
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].project_name, "alpha");
+        assert_eq!(items[1].project_name, "beta");
+        assert_eq!(items[2].project_name, "alpha");
+    }
+
+    #[test]
+    fn test_filtering_empty_query_matches_all() {
+        use herd_core::model::Project;
+
+        let project = Project::new("proj");
+        let t1 = Task::new("Task A", project.id, "main");
+        let t2 = Task::new("Task B", project.id, "dev");
+
+        let items = build_picker_items(&[t1, t2], &[project]);
+        let filtered: Vec<_> = items.iter().filter(|i| i.matches("")).collect();
+        assert_eq!(filtered.len(), 2);
+    }
+
+    #[test]
+    fn test_filtering_partial_match_on_branch() {
+        use herd_core::model::Project;
+
+        let project = Project::new("proj");
+        let t1 = Task::new("Task A", project.id, "feature/login");
+        let t2 = Task::new("Task B", project.id, "bugfix/crash");
+
+        let items = build_picker_items(&[t1, t2], &[project]);
+        let filtered: Vec<_> = items.iter().filter(|i| i.matches("login")).collect();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].task_name, "Task A");
+    }
+
+    #[test]
+    fn test_filtering_no_match() {
+        use herd_core::model::Project;
+
+        let project = Project::new("proj");
+        let t1 = Task::new("Task A", project.id, "main");
+
+        let items = build_picker_items(&[t1], &[project]);
+        let filtered: Vec<_> = items.iter().filter(|i| i.matches("zzzzz")).collect();
+        assert_eq!(filtered.len(), 0);
     }
 }
