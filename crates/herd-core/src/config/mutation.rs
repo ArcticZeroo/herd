@@ -249,6 +249,21 @@ fn to_path_array(items: &[std::path::PathBuf]) -> Array {
     arr
 }
 
+/// Remove a project from the config file by name.
+pub fn remove_project_from_config(config_path: &Path, name: &str) -> Result<(), HerdError> {
+    with_config_file(config_path, |doc| {
+        if let Some(projects) = doc.get_mut("projects").and_then(|v| v.as_array_of_tables_mut()) {
+            let idx = projects.iter().position(|p| {
+                p.get("name").and_then(|v| v.as_str()) == Some(name)
+            });
+            if let Some(i) = idx {
+                projects.remove(i);
+            }
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

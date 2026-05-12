@@ -1,6 +1,7 @@
 pub mod attach;
 pub mod client;
 pub mod commands;
+pub mod config_ui;
 pub mod daemon_lifecycle;
 pub mod doctor;
 pub mod init;

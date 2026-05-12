@@ -100,6 +100,8 @@ enum Commands {
         /// Path to git root (defaults to current directory)
         path: Option<String>,
     },
+    /// View and manage project configuration
+    Config,
     /// Manage the herd daemon
     Daemon {
         #[command(subcommand)]
@@ -189,6 +191,9 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Register { name, path }) => {
             register::run_register(name.as_deref(), path.as_deref()).await?;
+        }
+        Some(Commands::Config) => {
+            herd_tui::config_ui::run_config()?;
         }
         Some(Commands::Daemon { action }) => {
             use herd_tui::daemon_lifecycle;
