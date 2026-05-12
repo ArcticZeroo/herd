@@ -313,3 +313,144 @@ pub async fn run_new_v2(
 
     Ok(())
 }
+
+/// Pure function to resolve a project from a list by name or by matching a cwd path.
+///
+/// Returns the index of the matched project, or an error message.
+pub(crate) fn resolve_project_index(
+    projects: &[herd_core::model::Project],
+    project_name: Option<&str>,
+    cwd_lowercase: Option<&str>,
+) -> std::result::Result<usize, String> {
+    if let Some(name) = project_name {
+        projects.iter()
+            .position(|p| p.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| {
+                let available = projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                format!("No project named '{}'. Available: {}", name, available)
+            })
+    } else if let Some(cwd_str) = cwd_lowercase {
+        let matches: Vec<usize> = projects.iter().enumerate()
+            .filter(|(_, p)| cwd_str.contains(&p.name.to_lowercase()))
+            .map(|(i, _)| i)
+            .collect();
+
+        match matches.len() {
+            0 => {
+                if projects.len() == 1 {
+                    Ok(0)
+                } else {
+                    Err("Could not auto-detect project from cwd".to_string())
+                }
+            }
+            1 => Ok(matches[0]),
+            _ => {
+                // Multiple matches — pick the most specific (longest name match)
+                Ok(*matches.iter()
+                    .max_by_key(|&&i| projects[i].name.len())
+                    .unwrap())
+            }
+        }
+    } else {
+        if projects.len() == 1 {
+            Ok(0)
+        } else {
+            Err("Could not determine project".to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use herd_core::model::Project;
+
+    #[test]
+    fn test_resolve_by_name_exact() {
+        let p1 = Project::new("alpha");
+        let p2 = Project::new("beta");
+        let projects = vec![p1, p2];
+
+        assert_eq!(resolve_project_index(&projects, Some("alpha"), None).unwrap(), 0);
+        assert_eq!(resolve_project_index(&projects, Some("beta"), None).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_resolve_by_name_case_insensitive() {
+        let p1 = Project::new("MyProject");
+        let projects = vec![p1];
+
+        assert_eq!(resolve_project_index(&projects, Some("myproject"), None).unwrap(), 0);
+        assert_eq!(resolve_project_index(&projects, Some("MYPROJECT"), None).unwrap(), 0);
+    }
+
+    #[test]
+    fn test_resolve_by_name_not_found() {
+        let p1 = Project::new("alpha");
+        let projects = vec![p1];
+
+        let err = resolve_project_index(&projects, Some("beta"), None).unwrap_err();
+        assert!(err.contains("No project named 'beta'"));
+        assert!(err.contains("alpha"));
+    }
+
+    #[test]
+    fn test_resolve_by_cwd_single_match() {
+        let p1 = Project::new("alpha");
+        let p2 = Project::new("beta");
+        let projects = vec![p1, p2];
+
+        let idx = resolve_project_index(&projects, None, Some("c:\\users\\me\\alpha\\src")).unwrap();
+        assert_eq!(idx, 0);
+    }
+
+    #[test]
+    fn test_resolve_by_cwd_no_match_single_project() {
+        let p1 = Project::new("alpha");
+        let projects = vec![p1];
+
+        // No match in cwd, but only one project → falls back to it
+        let idx = resolve_project_index(&projects, None, Some("c:\\users\\me\\other")).unwrap();
+        assert_eq!(idx, 0);
+    }
+
+    #[test]
+    fn test_resolve_by_cwd_no_match_multiple_projects() {
+        let p1 = Project::new("alpha");
+        let p2 = Project::new("beta");
+        let projects = vec![p1, p2];
+
+        let err = resolve_project_index(&projects, None, Some("c:\\users\\me\\other")).unwrap_err();
+        assert!(err.contains("Could not auto-detect"));
+    }
+
+    #[test]
+    fn test_resolve_by_cwd_multiple_matches_picks_longest() {
+        let p1 = Project::new("app");
+        let p2 = Project::new("app-backend");
+        let projects = vec![p1, p2];
+
+        // Both "app" and "app-backend" match "app-backend"
+        let idx = resolve_project_index(&projects, None, Some("c:\\projects\\app-backend\\src")).unwrap();
+        assert_eq!(idx, 1); // picks "app-backend" (longer)
+    }
+
+    #[test]
+    fn test_resolve_no_cwd_single_project() {
+        let p1 = Project::new("only");
+        let projects = vec![p1];
+
+        let idx = resolve_project_index(&projects, None, None).unwrap();
+        assert_eq!(idx, 0);
+    }
+
+    #[test]
+    fn test_resolve_no_cwd_multiple_projects_fails() {
+        let p1 = Project::new("alpha");
+        let p2 = Project::new("beta");
+        let projects = vec![p1, p2];
+
+        let err = resolve_project_index(&projects, None, None).unwrap_err();
+        assert!(err.contains("Could not determine"));
+    }
+}
