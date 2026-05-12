@@ -251,10 +251,8 @@ async fn main() -> Result<()> {
             }
         }
         None => {
-            // Default command: show help for now (will become fzf picker in Phase B)
-            use clap::CommandFactory;
-            Cli::command().print_help()?;
-            println!();
+            // Default: interactive task picker
+            herd_tui::picker::run_picker(&cli.endpoint).await?;
         }
     }
 

@@ -69,6 +69,11 @@ impl DaemonClient {
         })
     }
 
+    /// Get the daemon endpoint URL.
+    pub fn endpoint(&self) -> &str {
+        &self._config.endpoint
+    }
+
     pub async fn list_projects(&self) -> Result<Vec<Project>> {
         let mut client = self
             .project_client

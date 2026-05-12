@@ -5,5 +5,6 @@ pub mod daemon_lifecycle;
 pub mod doctor;
 pub mod init;
 pub mod list;
+pub mod picker;
 pub mod register;
 pub mod terminal;
