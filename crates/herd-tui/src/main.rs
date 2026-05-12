@@ -6,13 +6,9 @@ pub mod init;
 pub mod list;
 pub mod register;
 pub mod terminal;
-pub mod tui;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-
-use client::DaemonConfig;
-use client::DaemonClient;
 
 #[derive(Parser)]
 #[command(name = "herd")]
@@ -130,12 +126,9 @@ async fn main() -> Result<()> {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
-    let log_buffer = tui::log_layer::LogBuffer::new();
-    let in_memory_layer = tui::log_layer::InMemoryLogLayer::new(log_buffer.clone());
-
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new("herd=debug"))
-        .with(in_memory_layer)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
         .init();
 
     match cli.command {
@@ -258,42 +251,10 @@ async fn main() -> Result<()> {
             }
         }
         None => {
-            // Ensure daemon is running (auto-start/restart as needed)
-            use herd_tui::daemon_lifecycle::{ensure_daemon, DaemonStatus};
-            match ensure_daemon(&cli.endpoint).await {
-                Ok(DaemonStatus::Ready) => {}
-                Ok(DaemonStatus::Started) => {
-                    eprintln!("Started herd daemon.");
-                }
-                Ok(DaemonStatus::Restarted) => {
-                    eprintln!("Restarted daemon (updated to v{}).", env!("CARGO_PKG_VERSION"));
-                }
-                Ok(DaemonStatus::VersionMismatch { daemon_version, our_version, active_agents }) => {
-                    eprintln!(
-                        "⚠  Daemon v{} is outdated (you have v{}), but {} active agent(s) prevent restart.",
-                        daemon_version, our_version, active_agents
-                    );
-                    eprintln!("  The daemon will be restarted when agents finish.");
-                }
-                Ok(DaemonStatus::ClientOutdated { daemon_version, our_version }) => {
-                    eprintln!(
-                        "⚠  Your CLI (v{}) is older than the daemon (v{}). Consider updating.",
-                        our_version, daemon_version
-                    );
-                }
-                Err(e) => {
-                    eprintln!("⚠  Could not start daemon: {e}");
-                    eprintln!("  The TUI will run but won't be able to manage tasks.");
-                }
-            }
-
-            // Launch TUI dashboard
-            let config = DaemonConfig {
-                endpoint: cli.endpoint,
-            };
-            let client = DaemonClient::connect(config).await?;
-            let mut app = tui::App::new(client, log_buffer);
-            app.run().await?;
+            // Default command: show help for now (will become fzf picker in Phase B)
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            println!();
         }
     }
 

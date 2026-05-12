@@ -10,7 +10,6 @@ path = "src/main.rs"
 [dependencies]
 herd-core = { workspace = true }
 herd-proto = { workspace = true }
-ratatui = { workspace = true }
 crossterm = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
@@ -24,7 +23,6 @@ chrono = { workspace = true }
 uuid = { workspace = true }
 clap = { workspace = true }
 directories = { workspace = true }
-strip-ansi-escapes = { workspace = true }
 dunce = "1"
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

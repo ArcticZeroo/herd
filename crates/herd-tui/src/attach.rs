@@ -230,7 +230,7 @@ pub async fn run_attach(endpoint: &str, task_id: &str) -> Result<()> {
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
 
     let stdin_handle = tokio::spawn(async move {
-        use crossterm::event::{Event as CEvent, KeyEventKind, MouseEventKind};
+        use crossterm::event::{Event as CEvent, KeyEventKind};
 
         let mut reader = EventStream::new();
         while let Some(event_result) = reader.next().await {
