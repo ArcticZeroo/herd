@@ -7,4 +7,5 @@ pub mod init;
 pub mod list;
 pub mod picker;
 pub mod register;
+pub mod tasks;
 pub mod terminal;

@@ -82,6 +82,8 @@ enum Commands {
         /// Task ID to delete
         task_id: String,
     },
+    /// Interactive task management (pause, delete, cleanup)
+    Tasks,
     /// Search tasks
     Search {
         /// Search query
@@ -174,6 +176,9 @@ async fn main() -> Result<()> {
         }
         Some(Commands::Delete { task_id }) => {
             commands::run_delete(&cli.endpoint, &task_id).await?;
+        }
+        Some(Commands::Tasks) => {
+            herd_tui::tasks::run_tasks(&cli.endpoint).await?;
         }
         Some(Commands::Search { query }) => {
             commands::run_search(&cli.endpoint, &query).await?;
