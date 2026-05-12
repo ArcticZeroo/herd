@@ -36,10 +36,11 @@ impl PtySession {
     }
 
     /// Push data into the session (simulates PTY output for testing).
-    pub fn push_output(&self, data: Bytes) {
+    /// Returns the number of subscribers that received the data.
+    pub fn push_output(&self, data: Bytes) -> usize {
         self.scrollback.lock().push(data.clone());
         // Ignore send errors — no subscribers is fine.
-        let _ = self.output_tx.send(data);
+        self.output_tx.send(data).unwrap_or(0)
     }
 }
 

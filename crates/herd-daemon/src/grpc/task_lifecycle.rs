@@ -10,6 +10,7 @@ use super::convert::process_status_to_proto;
 use super::helpers::map_db_err;
 use super::task::TaskServiceImpl;
 
+use crate::agent::process::ProcessStatus;
 use crate::db::TaskRow;
 use crate::worktree::git::Git;
 
@@ -94,7 +95,12 @@ impl TaskServiceImpl {
         } else {
             None
         };
-        if self.state.process_manager.get_status(task_id).is_none() {
+        // Spawn agent if not already running
+        let process_running = matches!(
+            self.state.process_manager.get_status(task_id),
+            Some(ProcessStatus::Running)
+        );
+        if !process_running {
             match self
                 .state
                 .process_manager

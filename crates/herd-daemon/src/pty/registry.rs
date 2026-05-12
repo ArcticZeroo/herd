@@ -56,15 +56,24 @@ impl PtyRegistry {
         session_id: &str,
         client_id: ClientId,
     ) -> Result<AttachHandle, PtyError> {
+        tracing::info!(session_id, client_id = %client_id, "PtyRegistry::attach called");
+
         let session = self
             .sessions
             .get(session_id)
-            .ok_or_else(|| PtyError::SessionNotFound {
-                session_id: session_id.to_string(),
+            .ok_or_else(|| {
+                tracing::warn!(session_id, "attach: session not found in registry");
+                let known: Vec<_> = self.sessions.iter().map(|e| e.key().clone()).collect();
+                tracing::info!(session_id, ?known, "known sessions");
+                PtyError::SessionNotFound {
+                    session_id: session_id.to_string(),
+                }
             })?;
 
         // Exclusive attach: only one client per session.
         if self.attached.contains_key(session_id) {
+            let existing = self.attached.get(session_id).map(|e| e.value().clone());
+            tracing::warn!(session_id, ?existing, "attach: already attached");
             return Err(PtyError::AlreadyAttached {
                 session_id: session_id.to_string(),
             });
@@ -72,7 +81,15 @@ impl PtyRegistry {
 
         let scrollback = session.scrollback_snapshot();
         let live_stream = session.subscribe();
-        self.attached.insert(session_id.to_string(), client_id);
+        self.attached.insert(session_id.to_string(), client_id.clone());
+
+        tracing::info!(
+            session_id,
+            client_id = %client_id,
+            scrollback_chunks = scrollback.len(),
+            scrollback_bytes = scrollback.iter().map(|b| b.len()).sum::<usize>(),
+            "attach successful"
+        );
 
         Ok(AttachHandle {
             scrollback,
@@ -81,7 +98,8 @@ impl PtyRegistry {
     }
 
     /// Detach a client from a session.
-    pub fn detach(&self, session_id: &str, _client_id: &ClientId) {
+    pub fn detach(&self, session_id: &str, client_id: &ClientId) {
+        tracing::info!(session_id, client_id = %client_id, "PtyRegistry::detach");
         self.attached.remove(session_id);
     }
 
@@ -107,6 +125,11 @@ impl PtyRegistry {
     ) {
         self.writers.insert(session_id.to_string(), Arc::new(Mutex::new(writer)));
         self.masters.insert(session_id.to_string(), Arc::new(Mutex::new(master)));
+    }
+
+    /// Get a clone of the writer Arc for a session (for DSR responses in read loop).
+    pub fn get_writer(&self, session_id: &str) -> Option<Arc<Mutex<Box<dyn std::io::Write + Send>>>> {
+        self.writers.get(session_id).map(|r| Arc::clone(r.value()))
     }
 
     /// Write data to a session's PTY stdin.

@@ -170,11 +170,12 @@ impl ProcessManager {
             }
         }
 
-        info!(task_id, cmd = %cmd, cwd = %cwd.display(), "spawning agent");
+        info!(task_id, cmd = %cmd, cwd = %cwd.display(), args = ?full_args, "spawning agent");
 
         // Use a real PTY so the agent process sees an interactive terminal.
         // This is required for tools like copilot CLI that check isatty().
         let pty_system = native_pty_system();
+        info!(task_id, "opening PTY");
         let pty_pair = pty_system
             .openpty(PtySize {
                 rows: 24,
@@ -185,6 +186,7 @@ impl ProcessManager {
             .map_err(|e| AgentError::StartFailed {
                 reason: format!("failed to open PTY: {e}"),
             })?;
+        info!(task_id, "PTY opened successfully");
 
         // Build the command via portable-pty's CommandBuilder.
         // On Windows, wrap in `cmd /c` so .cmd shims resolve via PATH.
@@ -197,6 +199,8 @@ impl ProcessManager {
                 c.arg(a);
             }
             c.cwd(&cwd);
+            // Ensure truecolor support is advertised through ConPTY
+            c.env("COLORTERM", "truecolor");
             c
         };
 
@@ -207,9 +211,11 @@ impl ProcessManager {
                 c.arg(a);
             }
             c.cwd(&cwd);
+            c.env("COLORTERM", "truecolor");
             c
         };
 
+        info!(task_id, "spawning child process");
         let child = pty_pair
             .slave
             .spawn_command(pty_cmd)
@@ -220,25 +226,31 @@ impl ProcessManager {
         let pid = child.process_id().ok_or(AgentError::StartFailed {
             reason: "process exited immediately".into(),
         })?;
+        info!(task_id, pid, "child process created");
 
         // Get the PTY master reader for output streaming
+        info!(task_id, "cloning PTY reader");
         let pty_master_reader = pty_pair
             .master
             .try_clone_reader()
             .map_err(|e| AgentError::StartFailed {
                 reason: format!("failed to clone PTY reader: {e}"),
             })?;
+        info!(task_id, "PTY reader cloned");
 
         // Get the PTY master writer for stdin forwarding
+        info!(task_id, "taking PTY writer");
         let pty_master_writer = pty_pair
             .master
             .take_writer()
             .map_err(|e| AgentError::StartFailed {
                 reason: format!("failed to take PTY writer: {e}"),
             })?;
+        info!(task_id, "PTY writer taken");
 
         // Drop slave side - child already has it
         drop(pty_pair.slave);
+        info!(task_id, "PTY slave dropped");
 
         // Create a session detector configured for this agent type
         let session_detector = Arc::new(SessionDetector::for_agent_type(
@@ -251,9 +263,11 @@ impl ProcessManager {
 
         // Create a PTY session in the registry for this task.
         let pty_session = self.pty_registry.create_session(task_id.to_string(), 8192);
+        info!(task_id, "PTY session created in registry");
 
         // Store master writer + handle for stdin forwarding and resize.
         self.pty_registry.set_master(task_id, pty_pair.master, pty_master_writer);
+        info!(task_id, "PTY master stored in registry");
 
         // Pipe PTY master output into PtySession and session detector.
         // portable-pty uses synchronous I/O, so read in a blocking thread.
@@ -261,21 +275,73 @@ impl ProcessManager {
         let detector_for_pty = Arc::clone(&session_detector);
         let session_event_tx = self.session_tx.clone();
         let task_id_for_pty = task_id.to_string();
+        // Grab a reference to the writer so the read loop can respond to
+        // ConPTY DSR queries (e.g. \x1b[6n cursor position request).
+        let pty_writer_for_loop = self.pty_registry.get_writer(task_id);
 
+        info!(task_id, "spawning PTY read loop thread");
         tokio::task::spawn_blocking(move || {
-            use std::io::Read;
+            use std::io::{Read, Write};
+            tracing::info!(task_id = %task_id_for_pty, "PTY read loop started on blocking thread");
             let mut reader = pty_master_reader;
             let mut buf = [0u8; 4096];
             let mut session_notified = false;
+            let mut total_bytes = 0usize;
+            let mut chunk_count = 0usize;
             loop {
+                tracing::debug!(task_id = %task_id_for_pty, chunk_count, "PTY read: calling reader.read()");
                 match reader.read(&mut buf) {
-                    Ok(0) => break,
+                    Ok(0) => {
+                        tracing::info!(task_id = %task_id_for_pty, total_bytes, chunk_count, "PTY read EOF (0 bytes)");
+                        break;
+                    }
                     Ok(n) => {
+                        total_bytes += n;
+                        chunk_count += 1;
+                        // Log first 10 chunks always, then every 50th
+                        if chunk_count <= 10 || chunk_count % 50 == 0 {
+                            let preview = String::from_utf8_lossy(&buf[..n.min(120)]);
+                            tracing::info!(
+                                task_id = %task_id_for_pty,
+                                chunk = chunk_count,
+                                bytes = n,
+                                total_bytes,
+                                preview = %preview,
+                                "PTY read chunk"
+                            );
+                        }
                         let chunk = &buf[..n];
+
+                        // ConPTY sends DSR (Device Status Report) queries that
+                        // require a response before it will emit more output.
+                        // Detect \x1b[6n (cursor position query) and respond
+                        // with \x1b[1;1R (cursor at row 1, col 1).
+                        if let Some(ref writer_arc) = pty_writer_for_loop {
+                            if chunk.windows(4).any(|w| w == b"\x1b[6n") {
+                                tracing::info!(task_id = %task_id_for_pty, "DSR query detected, sending cursor position response");
+                                if let Ok(mut w) = writer_arc.lock() {
+                                    if let Err(e) = w.write_all(b"\x1b[1;1R") {
+                                        tracing::warn!(task_id = %task_id_for_pty, error = %e, "failed to write DSR response");
+                                    } else if let Err(e) = w.flush() {
+                                        tracing::warn!(task_id = %task_id_for_pty, error = %e, "failed to flush DSR response");
+                                    }
+                                }
+                            }
+                        }
+
                         detector_for_pty.feed(chunk);
-                        session_for_pty.push_output(Bytes::copy_from_slice(chunk));
+                        let subscriber_count = session_for_pty.push_output(Bytes::copy_from_slice(chunk));
+                        if chunk_count <= 10 {
+                            tracing::debug!(
+                                task_id = %task_id_for_pty,
+                                chunk = chunk_count,
+                                subscriber_count,
+                                "PTY output pushed to session"
+                            );
+                        }
                         if !session_notified {
                             if let Some(sid) = detector_for_pty.session_id() {
+                                tracing::info!(task_id = %task_id_for_pty, session_id = %sid, "agent session ID detected");
                                 let _ = session_event_tx.send(SessionDetected {
                                     task_id: task_id_for_pty.clone(),
                                     session_id: sid,
@@ -285,12 +351,12 @@ impl ProcessManager {
                         }
                     }
                     Err(e) => {
-                        // On Windows, ConPTY returns an error when the child exits
-                        tracing::debug!(error = %e, "PTY read ended");
+                        tracing::info!(task_id = %task_id_for_pty, total_bytes, chunk_count, error = %e, "PTY read error");
                         break;
                     }
                 }
             }
+            tracing::info!(task_id = %task_id_for_pty, total_bytes, chunk_count, "PTY read loop exiting");
         });
 
         let managed = ManagedProcess {

@@ -38,6 +38,8 @@ impl AgentService for AgentServiceImpl {
         let (tx, rx) = mpsc::channel(64);
         let state = Arc::clone(&self.state);
 
+        tracing::info!("attach_to_agent: RPC called");
+
         tokio::spawn(async move {
             // First message must be an attach request.
             let first = match stream.next().await {
@@ -66,11 +68,32 @@ impl AgentService for AgentServiceImpl {
 
             let agent_id = attach_req.agent_id.clone();
             let client_id = uuid::Uuid::new_v4().to_string();
+            let attach_cols = attach_req.cols;
+            let attach_rows = attach_req.rows;
+            tracing::info!(agent_id = %agent_id, client_id = %client_id, cols = attach_cols, rows = attach_rows, "attaching to PTY session");
+
+            // Resize the ConPTY to match the client's terminal size before
+            // subscribing, so the agent renders for the correct dimensions.
+            if attach_cols > 0 && attach_rows > 0 {
+                if let Err(e) = state.pty_registry.resize_session(
+                    &agent_id,
+                    attach_cols as u16,
+                    attach_rows as u16,
+                ) {
+                    tracing::warn!(agent_id = %agent_id, error = %e, "failed to resize PTY on attach");
+                } else {
+                    tracing::info!(agent_id = %agent_id, cols = attach_cols, rows = attach_rows, "resized PTY to client size");
+                }
+            }
 
             // Attach to PtyRegistry.
             let handle = match state.pty_registry.attach(&agent_id, client_id.clone()) {
-                Ok(h) => h,
+                Ok(h) => {
+                    tracing::info!(agent_id = %agent_id, scrollback_len = h.scrollback.len(), "attached successfully");
+                    h
+                }
                 Err(e) => {
+                    warn!(agent_id = %agent_id, error = %e, "attach failed");
                     let _ = tx
                         .send(Err(Status::not_found(format!(
                             "cannot attach to agent {agent_id}: {e}"
@@ -109,25 +132,43 @@ impl AgentService for AgentServiceImpl {
             let state_detach = Arc::clone(&state);
             let client_id_detach = client_id.clone();
 
+            tracing::info!(agent_id = %agent_id, "starting live output forwarding task");
             let forward_task = tokio::spawn(async move {
+                let mut fwd_count = 0usize;
+                let mut fwd_bytes = 0usize;
+                tracing::info!(agent_id = %agent_id_live, "forward task: waiting for first broadcast message");
                 loop {
                     match live.recv().await {
                         Ok(data) => {
+                            fwd_count += 1;
+                            fwd_bytes += data.len();
+                            if fwd_count <= 5 || fwd_count % 50 == 0 {
+                                tracing::info!(
+                                    agent_id = %agent_id_live,
+                                    fwd_count,
+                                    bytes = data.len(),
+                                    total_fwd_bytes = fwd_bytes,
+                                    "forwarding PTY output to client"
+                                );
+                            }
                             let msg = AgentOutput {
                                 payload: Some(agent_output::Payload::StdoutData(data.to_vec())),
                             };
                             if tx_live.send(Ok(msg)).await.is_err() {
+                                tracing::info!(agent_id = %agent_id_live, "client channel closed, stopping forward");
                                 break;
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                            warn!(agent_id = %agent_id_live, "lagged {n} messages");
+                            warn!(agent_id = %agent_id_live, lagged = n, "broadcast lagged");
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            tracing::info!(agent_id = %agent_id_live, fwd_count, fwd_bytes, "broadcast channel closed");
                             break;
                         }
                     }
                 }
+                tracing::info!(agent_id = %agent_id_live, fwd_count, fwd_bytes, "forward task exiting, detaching");
                 state_detach
                     .pty_registry
                     .detach(&agent_id_live, &client_id_detach);
@@ -138,11 +179,13 @@ impl AgentService for AgentServiceImpl {
                 match msg {
                     Ok(input) => match input.payload {
                         Some(agent_input::Payload::StdinData(data)) => {
+                            tracing::debug!(agent_id = %agent_id, bytes = data.len(), "stdin data received");
                             if let Err(e) = state.pty_registry.write_to_session(&agent_id, &data) {
                                 warn!(agent_id = %agent_id, error = %e, "failed to write stdin to PTY");
                             }
                         }
                         Some(agent_input::Payload::Resize(resize)) => {
+                            tracing::debug!(agent_id = %agent_id, cols = resize.cols, rows = resize.rows, "resize received");
                             if let Err(e) = state.pty_registry.resize_session(
                                 &agent_id,
                                 resize.cols as u16,
@@ -160,6 +203,7 @@ impl AgentService for AgentServiceImpl {
                 }
             }
 
+            tracing::info!(agent_id = %agent_id, "client detached");
             forward_task.abort();
             state.pty_registry.detach(&agent_id, &client_id);
         });
