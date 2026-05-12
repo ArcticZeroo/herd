@@ -32,9 +32,16 @@ async fn main() -> Result<()> {
             let log_broadcast = LogBroadcast::new(1024);
             let broadcast_layer = BroadcastLogLayer::new(&log_broadcast);
 
+            // Log to file in data dir
+            let log_dir = data_dir();
+            std::fs::create_dir_all(&log_dir).ok();
+            let log_file = std::fs::File::create(log_dir.join("daemon.log"))
+                .context("failed to create daemon.log")?;
+
             tracing_subscriber::registry()
                 .with(tracing_subscriber::EnvFilter::new("herd_daemon=debug"))
-                .with(tracing_subscriber::fmt::layer())
+                .with(tracing_subscriber::fmt::layer().with_writer(std::sync::Mutex::new(log_file)))
+                .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
                 .with(broadcast_layer)
                 .init();
 
